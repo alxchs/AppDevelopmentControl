@@ -14,20 +14,20 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 {
   "projeto": "AppDevelopmentControl",
   "versao_atual": "1.0.0 (package.json)",
-  "data_extracao": "2026-11-26",
+  "data_extracao": "2026-11-28",
   "fonte": "docs/production/production-control.json",
   "metricas": {
-    "total_specs": 11,
-    "total_pontos": 53,
+    "total_specs": 12,
+    "total_pontos": 58,
     "finalizadas": {
-      "quantidade": 6,
-      "pontos": 24,
-      "percentual": 45.3
+      "quantidade": 7,
+      "pontos": 29,
+      "percentual": 50.0
     },
     "em_andamento": {
       "quantidade": 5,
       "pontos": 29,
-      "percentual": 54.7
+      "percentual": 50.0
     },
     "fila": {
       "quantidade": 0,
@@ -55,23 +55,24 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 
 | Categoria | Quantidade | Pontos | % dos pontos |
 |:---|:---:|:---:|:---:|
-| ⚪ Finalizadas | 6 | 24 | 45.3% |
-| 🔴 Em Andamento | 5 | 29 | 54.7% |
+| ⚪ Finalizadas | 7 | 29 | 50% |
+| 🔴 Em Andamento | 5 | 29 | 50% |
 | 🟢 Fila | 0 | 0 | 0% |
 | 🟡 Dependendo de mim / Alexandre | 0 | 0 | 0% |
 | ⛔ Impedidas | 0 | 0 | 0% |
 | ➖ Inválidas / Descartadas | 0 | 0 | 0% |
-| **TOTAL** | **11** | **53** | **100%** |
+| **TOTAL** | **12** | **58** | **100%** |
 
 ## 3. Agrupamento Detalhado
 
-### ⚪ Finalizadas (6 specs · 24 pontos)
+### ⚪ Finalizadas (7 specs · 29 pontos)
 - **SPEC-0001** (Peso 3) — Setup inicial e painel executivo base (AppDevelopmentControl)
 - **SPEC-0002** (Peso 5) — Saude do portfolio, SDD Maturity Score e direcao executiva (SQLite WAL, scanner, servidor LAN)
 - **SPEC-0003** (Peso 5) — Deep Executive Intelligence: stacks, metadados de continuidade, commits recentes, tripla visualizacao
 - **SPEC-0004** (Peso 3) — Project Spotlight, seletor rapido, funil de estagios e stepper de specs
 - **SPEC-0005** (Peso 5) — Veracidade dos dados: binds SQL, falsos positivos de acoes do Alexandre, resiliencia documental
 - **SPEC-0006** (Peso 3) — Ingestao nativa de SPECS.md e pesos de dificuldade (Fibonacci) na dashboard
+- **SPEC-0012** (Peso 5) — Novo visual da dashboard: frase-resumo, Esperando voce, lista agrupada por situacao e gaveta de detalhe
 
 ### 🔴 Em Andamento (5 specs · 29 pontos)
 - **SPEC-0007** (Peso 8) — Dashboard consome docs/production v2: control.json, events.jsonl, baseline, reconstrucao SQLite, validacao de schema, metricas dos 11 e 12 do protocolo
@@ -107,4 +108,5 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 | **SPEC-0009** | Prevenção de memory leaks, resiliência do servidor HTTP e proteção contra violação de acesso | 5 | 🔴 Em Andamento | AGY | `34c8101` |
 | **SPEC-0010** | Clareza real do portfolio, limpeza de codigo morto, snapshots, auto-scan e frontend 100% offline na LAN | 8 | 🔴 Em Andamento | AGY | — |
 | **SPEC-0011** | Versao de Backend e Frontend no cabecalho junto da hora de atualizacao e trava obrigatoria de versao/commit | 3 | 🔴 Em Andamento | AGY | — |
+| **SPEC-0012** | Novo visual da dashboard: frase-resumo, Esperando voce, lista agrupada por situacao e gaveta de detalhe | 5 | ⚪ Finalizada | AGY | — |
 

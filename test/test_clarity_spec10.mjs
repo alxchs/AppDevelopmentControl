@@ -129,7 +129,6 @@ try {
   assert(!html.includes('cdn.tailwindcss.com') && !html.includes('unpkg.com') && !html.includes('cdn.jsdelivr.net'), 'index.html nao deve referenciar CDNs externas');
   assert(fs.existsSync(path.join(pubDir, 'vendor', 'tailwindcss.min.js')), 'tailwindcss.min.js local deve existir');
   assert(fs.existsSync(path.join(pubDir, 'vendor', 'lucide.min.js')), 'lucide.min.js local deve existir');
-  assert(fs.existsSync(path.join(pubDir, 'vendor', 'chart.umd.min.js')), 'chart.umd.min.js local deve existir');
   const appJs = fs.readFileSync(path.join(pubDir, 'app.js'), 'utf8');
   assert(!appJs.includes('/api/rescan'), 'app.js nao deve chamar /api/rescan');
   console.log('PASS [AC-10] frontend 100% offline na LAN e /api/rescan removido');

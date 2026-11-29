@@ -8,10 +8,23 @@ let allAlexandreActions = [];
 let kpiData = null;
 let currentFilter = 'all';
 let currentSort = 'priority';
-let currentViewMode = 'cards'; // 'cards', 'pipeline' ou 'table'
-let activityChart = null;
-let specsChart = null;
+let currentViewMode = 'list'; // 'list', 'pipeline' ou 'table'
+let showAllWaiting = false;
 let selectedProject = null;
+let drawerReturnFocus = null;
+
+const UX_GROUPS = [
+  { key: 'blocked', label: 'Bloqueados' },
+  { key: 'active', label: 'Em tração' },
+  { key: 'incubating', label: 'Em incubação' },
+  { key: 'stable', label: 'Estáveis' },
+  { key: 'paused', label: 'Pausados', also: ['stale'] }
+];
+
+function groupOf(p) {
+  const g = UX_GROUPS.find(x => x.key === p.health_status || (x.also || []).includes(p.health_status));
+  return g ? g.key : 'paused';
+}
 
 // Inicialização
 document.addEventListener('DOMContentLoaded', async () => {
@@ -19,6 +32,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   renderVersions(null);
   await loadAllData();
   lucide.createIcons();
+  const openParam = new URLSearchParams(location.search).get('open');
+  if (openParam) openDrawer(openParam);
 });
 
 function setupEventListeners() {
@@ -40,23 +55,46 @@ function setupEventListeners() {
     });
   });
 
-  // Event delegation para acoes em cards, tabela, spotlight e painel Alexandre
+  // Event delegation para acoes em lista, tabela, pipeline, gaveta e waiting
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
     const action = btn.dataset.action;
     const projectName = btn.dataset.project;
     if (action === 'open-modal' && projectName) {
+      closeDrawer();
       openProjectModal(projectName);
-    } else if (action === 'focus-spotlight' && projectName) {
-      setSpotlightProject(projectName);
-      if (btn.dataset.scrollTop === 'true') {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
+    } else if (action === 'open-drawer' && projectName) {
+      openDrawer(projectName, btn);
+    } else if (action === 'show-all-waiting') {
+      showAllWaiting = true;
+      renderWaiting();
     } else if (action === 'copy-cmd' && btn.dataset.cmd) {
       copyCommandToClipboard(btn.dataset.cmd);
     }
   });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const modalProj = document.getElementById('modal-project');
+      const modalAdd = document.getElementById('modal-add-project');
+      if (modalProj && !modalProj.classList.contains('hidden')) {
+        closeModal();
+      } else if (modalAdd && !modalAdd.classList.contains('hidden')) {
+        modalAdd.classList.add('hidden');
+      } else {
+        closeDrawer();
+      }
+      return;
+    }
+    if (e.key === 'Enter' && e.target.matches('.ux-row, .ux-waiting-item')) {
+      const name = e.target.dataset.project;
+      if (name) openDrawer(name, e.target);
+    }
+  });
+
+  const scrim = document.getElementById('ux-scrim');
+  if (scrim) scrim.addEventListener('click', closeDrawer);
 
   // Busca Inteligente
   const searchInput = document.getElementById('search-input');
@@ -76,10 +114,13 @@ function setupEventListeners() {
     applyFilterAndRender();
   });
 
-  // View Switcher (Cards vs Pipeline vs Tabela Densa)
-  document.getElementById('btn-view-cards').addEventListener('click', () => {
-    setViewMode('cards');
-  });
+  // View Switcher (Lista vs Pipeline vs Tabela)
+  const btnViewList = document.getElementById('btn-view-list');
+  if (btnViewList) {
+    btnViewList.addEventListener('click', () => {
+      setViewMode('list');
+    });
+  }
   const btnViewPipeline = document.getElementById('btn-view-pipeline');
   if (btnViewPipeline) {
     btnViewPipeline.addEventListener('click', () => {
@@ -90,43 +131,17 @@ function setupEventListeners() {
     setViewMode('table');
   });
 
-  // Spotlight Select & Navigation (Spec 004)
-  const spotlightSelect = document.getElementById('spotlight-project-select');
-  if (spotlightSelect) {
-    spotlightSelect.addEventListener('change', (e) => {
-      if (e.target.value) setSpotlightProject(e.target.value);
-    });
-  }
-  const btnPrev = document.getElementById('btn-spotlight-prev');
-  if (btnPrev) {
-    btnPrev.addEventListener('click', () => navigateSpotlight(-1));
-  }
-  const btnNext = document.getElementById('btn-spotlight-next');
-  if (btnNext) {
-    btnNext.addEventListener('click', () => navigateSpotlight(1));
-  }
-  const btnSpotlightModal = document.getElementById('btn-spotlight-open-modal');
-  if (btnSpotlightModal) {
-    btnSpotlightModal.addEventListener('click', () => {
-      const select = document.getElementById('spotlight-project-select');
-      if (select && select.value) openProjectModal(select.value);
-    });
-  }
-
-  // Filtros rápidos
-  document.querySelectorAll('.filter-chip').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      document.querySelectorAll('.filter-chip').forEach(b => {
-        b.classList.remove('active', 'bg-indigo-600', 'text-white');
-        b.classList.add('bg-slate-900', 'text-slate-300');
-      });
-      const target = e.currentTarget;
-      target.classList.add('active', 'bg-indigo-600', 'text-white');
-      target.classList.remove('bg-slate-900', 'text-slate-300');
+  // Filtros rápidos (delegação)
+  const filterChips = document.getElementById('filter-chips');
+  if (filterChips) {
+    filterChips.addEventListener('click', (e) => {
+      const target = e.target.closest('[data-filter]');
+      if (!target) return;
       currentFilter = target.dataset.filter;
+      renderFilters();
       applyFilterAndRender();
     });
-  });
+  }
 
   // Ordenação
   document.getElementById('sort-select').addEventListener('change', (e) => {
@@ -167,30 +182,27 @@ function setupEventListeners() {
 
 function setViewMode(mode) {
   currentViewMode = mode;
-  const btnCards = document.getElementById('btn-view-cards');
+  const btnList = document.getElementById('btn-view-list');
   const btnPipeline = document.getElementById('btn-view-pipeline');
   const btnTable = document.getElementById('btn-view-table');
-  const gridSection = document.getElementById('projects-grid');
+  const listSection = document.getElementById('ux-groups');
   const pipelineSection = document.getElementById('projects-pipeline-container');
   const tableSection = document.getElementById('projects-table-container');
 
-  const activeClass = 'view-btn px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-600 text-white flex items-center gap-1.5 transition';
-  const inactiveClass = 'view-btn px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-white flex items-center gap-1.5 transition';
+  if (btnList) btnList.setAttribute('aria-pressed', mode === 'list' ? 'true' : 'false');
+  if (btnPipeline) btnPipeline.setAttribute('aria-pressed', mode === 'pipeline' ? 'true' : 'false');
+  if (btnTable) btnTable.setAttribute('aria-pressed', mode === 'table' ? 'true' : 'false');
 
-  if (btnCards) btnCards.className = mode === 'cards' ? activeClass : inactiveClass;
-  if (btnPipeline) btnPipeline.className = mode === 'pipeline' ? activeClass : inactiveClass;
-  if (btnTable) btnTable.className = mode === 'table' ? activeClass : inactiveClass;
-
-  if (mode === 'cards') {
-    gridSection.classList.remove('hidden');
+  if (mode === 'list') {
+    if (listSection) listSection.classList.remove('hidden');
     if (pipelineSection) pipelineSection.classList.add('hidden');
     tableSection.classList.add('hidden');
   } else if (mode === 'pipeline') {
-    gridSection.classList.add('hidden');
+    if (listSection) listSection.classList.add('hidden');
     if (pipelineSection) pipelineSection.classList.remove('hidden');
     tableSection.classList.add('hidden');
   } else {
-    gridSection.classList.add('hidden');
+    if (listSection) listSection.classList.add('hidden');
     if (pipelineSection) pipelineSection.classList.add('hidden');
     tableSection.classList.remove('hidden');
   }
@@ -219,28 +231,27 @@ function switchModalTab(tabId) {
 // Carregar Dados da API
 async function loadAllData() {
   try {
-    const [lanRes, kpisRes, projectsRes, actionsRes, statusRes, snapshotsRes] = await Promise.all([
+    const [lanRes, kpisRes, projectsRes, actionsRes, statusRes] = await Promise.all([
       api.getLanInfo(),
       api.getKpis(),
       api.getProjects(),
       api.getAlexandreActions(),
-      api.getStatus(),
-      api.getSnapshots(14)
+      api.getStatus()
     ]);
 
     if (lanRes) renderLanInfo(lanRes);
     renderVersions(statusRes);
     if (statusRes) renderScanStatus(statusRes);
-    if (kpisRes) {
-      kpiData = kpisRes;
-      renderKpis(kpisRes);
-      renderCharts(kpisRes, projectsRes, snapshotsRes);
-    }
     allProjects = projectsRes || [];
     allAlexandreActions = actionsRes || [];
+    if (kpisRes) {
+      kpiData = kpisRes;
+    }
 
-    renderAlexandrePanel(allAlexandreActions);
-    initOrUpdateSpotlight();
+    renderHero(kpiData);
+    renderWaiting();
+    renderNumbers(kpiData);
+    renderFilters();
     applyFilterAndRender();
   } catch (err) {
     console.error('Erro ao carregar dados:', err);
@@ -255,14 +266,12 @@ function renderVersions(status) {
   const fe = FRONTEND_VERSION;
   if (!be) {
     pill.textContent = `FE v${fe}`;
-    pill.className = 'inline-flex items-center gap-1 text-[11px] font-mono text-indigo-300 bg-slate-950 border border-slate-800 px-2 py-0.5 rounded-full';
+    pill.className = '';
     return;
   }
   const mismatch = be !== fe;
   pill.textContent = `BE v${be} · FE v${fe}`;
-  pill.className = mismatch
-    ? 'inline-flex items-center gap-1 text-[11px] font-mono text-amber-300 bg-amber-950/50 border border-amber-500/40 px-2 py-0.5 rounded-full'
-    : 'inline-flex items-center gap-1 text-[11px] font-mono text-indigo-300 bg-slate-950 border border-slate-800 px-2 py-0.5 rounded-full';
+  pill.className = mismatch ? 'ux-meta-warn' : '';
   pill.title = mismatch
     ? `Versão do Backend (v${be}) difere do Frontend (v${fe}) — recarregue a página (Ctrl+F5)`
     : `Backend v${be} e Frontend v${fe} sincronizados`;
@@ -273,19 +282,19 @@ function renderScanStatus(status) {
   if (!pill) return;
   if (status.isScanning) {
     pill.textContent = 'Sincronizando...';
-    pill.className = 'inline-flex items-center gap-1 text-[11px] text-indigo-300 bg-indigo-950/60 border border-indigo-500/30 px-2 py-0.5 rounded-full';
+    pill.className = 'ux-meta-warn';
     return;
   }
   if (!status.lastScanAt) {
     pill.textContent = 'Cache local';
-    pill.className = 'inline-flex items-center gap-1 text-[11px] text-slate-400 bg-slate-950 border border-slate-800 px-2 py-0.5 rounded-full';
+    pill.className = '';
     return;
   }
   const dt = new Date(status.lastScanAt);
   const hora = Number.isNaN(dt.getTime()) ? '' : dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const dur = status.lastScanDurationMs ? ` (${(status.lastScanDurationMs / 1000).toFixed(1)}s)` : '';
   pill.textContent = hora ? `Atualizado às ${hora}${dur}` : `Atualizado${dur}`;
-  pill.className = 'inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-950 border border-slate-800 px-2 py-0.5 rounded-full';
+  pill.className = '';
 }
 
 function renderLanInfo(lan) {
@@ -297,139 +306,96 @@ function renderLanInfo(lan) {
   }
 }
 
-function renderKpis(kpis) {
-  document.getElementById('kpi-total-projects').innerText = kpis.totalProjects;
-  document.getElementById('kpi-total-worktrees').innerText = `${kpis.totalWorktrees} worktrees vinculadas`;
-  document.getElementById('kpi-total-commits').innerText = kpis.totalCommits.toLocaleString();
-  document.getElementById('kpi-commits-month').innerText = `${kpis.commits30d.toLocaleString()} nos últimos 30d`;
-  document.getElementById('kpi-commits-week').innerText = kpis.commits7d.toLocaleString();
-  document.getElementById('kpi-commits-24h').innerText = `${kpis.commits24h.toLocaleString()} nas últimas 24h`;
-  document.getElementById('kpi-total-specs').innerText = kpis.totalSpecs;
-  const kpiPointsEl = document.getElementById('kpi-total-points');
-  if (kpiPointsEl) {
-    kpiPointsEl.innerText = `${kpis.totalPoints || 0} pts (${kpis.donePoints || 0} entregues)`;
-  }
-  document.getElementById('kpi-done-specs').innerText = kpis.doneSpecs;
-
-  const pct = kpis.totalSpecs > 0 ? Math.round((kpis.doneSpecs / kpis.totalSpecs) * 100) : 0;
-  const pointsBadge = kpis.totalPoints > 0 ? ` (${kpis.donePoints || 0}/${kpis.totalPoints} pts)` : '';
-  document.getElementById('kpi-specs-rate').innerText = `${pct}% concluídas${pointsBadge}`;
-
-  document.getElementById('kpi-alexandre-actions').innerText = kpis.alexandreActionsCount;
-  document.getElementById('alexandre-count-badge').innerText = `${kpis.alexandreActionsCount} Pendências`;
+function cleanText(s) {
+  return String(s || '')
+    .replace(/[#*`>_]/g, '')
+    .replace(/\p{Extended_Pictographic}/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
-function renderAlexandrePanel(actions) {
-  const list = document.getElementById('alexandre-actions-list');
-  if (!actions || actions.length === 0) {
-    list.innerHTML = `
-      <div class="py-6 text-center text-slate-500 text-xs flex items-center justify-center gap-2">
-        <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400"></i>
-        <span>Nenhuma pendência ou decisão crítica aguardando o Alexandre no momento.</span>
-      </div>
-    `;
+function fmt(n) {
+  return Number(n || 0).toLocaleString('pt-BR');
+}
+
+function plural(n, one, many) {
+  return `${fmt(n)} ${n === 1 ? one : many}`;
+}
+
+function renderHero(kpis) {
+  const titleEl = document.getElementById('ux-hero-title');
+  const subEl = document.getElementById('ux-hero-sub');
+  if (!titleEl || !subEl) return;
+
+  const byProject = new Set(allAlexandreActions.map(a => a.project_name));
+  const movedThisWeek = allProjects.filter(p => (p.changes_7d || 0) > 0).length;
+  titleEl.innerHTML = allAlexandreActions.length
+    ? `<b>${plural(allAlexandreActions.length, 'item espera', 'itens esperam')}</b> sua decisão em <b>${plural(byProject.size, 'projeto', 'projetos')}</b>. ${plural(movedThisWeek, 'projeto andou', 'projetos andaram')} nesta semana.`
+    : `Nada espera por você agora. ${plural(movedThisWeek, 'projeto andou', 'projetos andaram')} nesta semana.`;
+
+  const stalled = allProjects
+    .filter(p => p.health_status === 'blocked')
+    .sort((a, b) => (b.days_since_last_change || 0) - (a.days_since_last_change || 0))[0];
+  const parts = [`${fmt(kpis?.commits7d)} commits nos últimos 7 dias`];
+  if (stalled) {
+    parts.push(`o bloqueio mais antigo é ${stalled.name}, parado há ${plural(stalled.days_since_last_change || 0, 'dia', 'dias')}`);
+  }
+  subEl.textContent = parts.join('; ') + '.';
+}
+
+function renderWaiting() {
+  const listEl = document.getElementById('ux-waiting-list');
+  const countEl = document.getElementById('ux-waiting-count');
+  if (!listEl) return;
+
+  const map = new Map();
+  for (const a of allAlexandreActions) {
+    if (!map.has(a.project_name)) map.set(a.project_name, []);
+    map.get(a.project_name).push(a);
+  }
+  const entries = [...map.entries()].sort((a, b) => b[1].length - a[1].length);
+  if (countEl) {
+    countEl.textContent = entries.length ? plural(allAlexandreActions.length, 'item', 'itens') : '';
+  }
+
+  if (!entries.length) {
+    listEl.innerHTML = '<li class="ux-muted">Nenhuma decisão pendente.</li>';
     return;
   }
 
-  list.innerHTML = actions.map(a => `
-    <div class="py-3 flex items-start justify-between gap-4 hover:bg-slate-850/50 px-2 rounded-lg transition">
-      <div class="flex items-start gap-3">
-        <div class="w-2 h-2 rounded-full bg-amber-400 mt-1.5 shrink-0"></div>
-        <div>
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="font-bold text-xs text-amber-200">${escapeHtml(a.project_name)}</span>
-            <span class="text-[11px] font-mono text-slate-400 bg-slate-950 px-2 py-0.5 rounded border border-slate-800">${escapeHtml(a.file_path)}</span>
-            ${a.source_worktree ? `<span class="text-[10px] text-indigo-300 bg-indigo-950/60 px-1.5 py-0.5 rounded">${escapeHtml(a.source_worktree)}</span>` : ''}
-          </div>
-          <p class="text-xs text-slate-300 mt-1 font-medium">${escapeHtml(a.title)}</p>
-          ${a.snippet ? `<p class="text-[11px] text-slate-400 mt-0.5 italic line-clamp-2">"${escapeHtml(a.snippet)}"</p>` : ''}
-        </div>
-      </div>
-      <button onclick="openProjectModal('${escapeHtml(a.project_name)}')" class="shrink-0 text-xs px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
-        Ver
-      </button>
-    </div>
-  `).join('');
+  const shown = showAllWaiting ? entries : entries.slice(0, 6);
+  listEl.innerHTML = shown.map(([name, items]) => {
+    const first = items[0];
+    const text = cleanText(first.snippet || first.title).slice(0, 160);
+    return `<li class="ux-waiting-item" data-action="open-drawer" data-project="${escapeHtml(name)}" tabindex="0">
+      <div><div class="ux-w-project">${escapeHtml(name)}</div><div class="ux-w-text">${escapeHtml(text)}</div></div>
+      <span class="ux-w-count">${items.length > 1 ? plural(items.length, 'item', 'itens') : escapeHtml(first.file_path || '')}</span>
+    </li>`;
+  }).join('') + (!showAllWaiting && entries.length > shown.length
+    ? `<li><button class="ux-waiting-more" type="button" data-action="show-all-waiting">Ver os outros ${entries.length - shown.length} projetos</button></li>`
+    : '');
 }
 
-function renderCharts(kpis, projects) {
-  const top10 = [...projects]
-    .sort((a, b) => b.changes_30d - a.changes_30d)
-    .slice(0, 10);
+function renderNumbers(kpis) {
+  const statEl = document.getElementById('ux-stat-list');
+  const pctEl = document.getElementById('ux-specs-pct');
+  const barEl = document.getElementById('ux-specs-bar');
+  const detailEl = document.getElementById('ux-specs-detail');
+  if (!statEl) return;
 
-  const labels = top10.map(p => p.name.length > 14 ? p.name.slice(0, 12) + '..' : p.name);
-  const data30d = top10.map(p => p.changes_30d);
-  const data7d = top10.map(p => p.changes_7d);
-
-  const ctxActivity = document.getElementById('chart-activity').getContext('2d');
-  if (activityChart) activityChart.destroy();
-
-  activityChart = new Chart(ctxActivity, {
-    type: 'bar',
-    data: {
-      labels,
-      datasets: [
-        {
-          label: 'Últimos 30 dias',
-          data: data30d,
-          backgroundColor: '#4f46e5',
-          borderRadius: 6
-        },
-        {
-          label: 'Últimos 7 dias',
-          data: data7d,
-          backgroundColor: '#10b981',
-          borderRadius: 6
-        }
-      ]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: {
-          labels: { color: '#94a3b8', font: { size: 11 } }
-        }
-      },
-      scales: {
-        x: {
-          ticks: { color: '#94a3b8', font: { size: 10 } },
-          grid: { display: false }
-        },
-        y: {
-          ticks: { color: '#94a3b8', font: { size: 10 } },
-          grid: { color: '#1e293b' }
-        }
-      }
-    }
-  });
-
-  const ctxSpecs = document.getElementById('chart-specs').getContext('2d');
-  if (specsChart) specsChart.destroy();
-
-  document.getElementById('chart-done-val').innerText = kpis.doneSpecs;
-  document.getElementById('chart-pending-val').innerText = kpis.pendingSpecs;
-
-  specsChart = new Chart(ctxSpecs, {
-    type: 'doughnut',
-    data: {
-      labels: ['Desenvolvidas', 'Pendentes'],
-      datasets: [{
-        data: [kpis.doneSpecs, kpis.pendingSpecs],
-        backgroundColor: ['#10b981', '#f59e0b'],
-        borderWidth: 0,
-        hoverOffset: 4
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      cutout: '72%',
-      plugins: {
-        legend: { display: false }
-      }
-    }
-  });
+  const stats = [
+    [fmt(kpis?.totalProjects), 'projetos'],
+    [fmt(kpis?.activeProjectsMonth), 'com atividade em 30 dias'],
+    [fmt(kpis?.commits7d), 'commits em 7 dias'],
+    [fmt(kpis?.totalWorktrees), 'worktrees vinculadas']
+  ];
+  statEl.innerHTML = stats.map(([v, l]) => `<div><dt>${l}</dt><dd>${v}</dd></div>`).join('');
+  const pct = kpis?.totalSpecs ? Math.round((kpis.doneSpecs / kpis.totalSpecs) * 100) : 0;
+  if (pctEl) pctEl.textContent = `${pct}%`;
+  if (barEl) barEl.style.width = `${pct}%`;
+  if (detailEl) {
+    detailEl.textContent = `${fmt(kpis?.doneSpecs)} de ${fmt(kpis?.totalSpecs)} specs, ${fmt(kpis?.donePoints)} de ${fmt(kpis?.totalPoints)} pontos.`;
+  }
 }
 
 // Mecanismo de Busca Inteligente Autocontido (Zero Tokens)
@@ -496,6 +462,8 @@ function applyFilterAndRender() {
     filtered = filtered.filter(p => p.health_status === 'stable');
   } else if (currentFilter === 'health-incubating') {
     filtered = filtered.filter(p => p.health_status === 'incubating');
+  } else if (currentFilter === 'health-paused') {
+    filtered = filtered.filter(p => groupOf(p) === 'paused');
   } else if (currentFilter === 'with-worktrees') {
     filtered = filtered.filter(p => p.worktrees && p.worktrees.length > 0);
   } else if (currentFilter === 'tree-dirty') {
@@ -532,8 +500,8 @@ function applyFilterAndRender() {
   document.getElementById('filtered-count').innerText = filtered.length;
   document.getElementById('total-count').innerText = allProjects.length;
 
-  if (currentViewMode === 'cards') {
-    renderProjectsGrid(filtered);
+  if (currentViewMode === 'list') {
+    renderProjectsList(filtered);
   } else if (currentViewMode === 'pipeline') {
     renderProjectsPipeline(filtered);
   } else {
@@ -622,186 +590,64 @@ function getAgentBadge(agent) {
   </span>`;
 }
 
-function renderProjectsGrid(projects) {
-  const grid = document.getElementById('projects-grid');
-  if (projects.length === 0) {
-    grid.innerHTML = `
-      <div class="col-span-full py-16 text-center text-slate-500 bg-slate-900/50 rounded-2xl border border-slate-800">
-        <i data-lucide="folder-search" class="w-10 h-10 mx-auto mb-2 text-slate-600"></i>
-        <p class="text-sm font-medium text-slate-400">Nenhum projeto encontrado para os critérios atuais.</p>
-        <p class="text-xs text-slate-500 mt-1">Experimente limpar a busca ou os filtros aplicados.</p>
-      </div>
-    `;
-    return;
-  }
+function renderFilters() {
+  const container = document.getElementById('filter-chips');
+  if (!container) return;
 
-  grid.innerHTML = projects.map(p => {
-    const healthBadge = getHealthBadge(p.health_status, p.health_reason);
-    const stackBadge = getStackBadge(p.stack);
-    const agentBadge = getAgentBadge(p.last_agent);
+  const counts = Object.fromEntries(UX_GROUPS.map(g => [g.key, 0]));
+  for (const p of allProjects) counts[groupOf(p)]++;
+  const dirtyCount = allProjects.filter(p => p.worktree_clean === 0).length;
+  const wtCount = allProjects.filter(p => p.worktrees && p.worktrees.length > 0).length;
 
-    // Badges de worktree
-    const worktreeCount = p.worktrees ? p.worktrees.length : 0;
-    const worktreeBadge = worktreeCount > 0 ? `
-      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-500/10 text-indigo-300 border border-indigo-500/25" title="${worktreeCount} pastas de trabalho vinculadas">
-        <i data-lucide="git-branch" class="w-3 h-3"></i>
-        <span>${worktreeCount} wt</span>
-      </span>
-    ` : '';
+  const items = [
+    { key: 'all', label: 'Todos', n: allProjects.length },
+    ...UX_GROUPS.map(g => ({ key: `health-${g.key}`, label: g.label, n: counts[g.key] })),
+    { key: 'tree-dirty', label: 'Com modificações', n: dirtyCount },
+    { key: 'with-worktrees', label: 'Com worktrees', n: wtCount }
+  ].filter(x => x.key === 'all' || x.n > 0);
 
-    // Status da árvore de trabalho e worktrees sujas
-    const treeBadge = p.worktree_clean === 0 ? `
-      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30" title="${p.uncommitted_count} arquivos pendentes de commit no principal">
-        <i data-lucide="alert-circle" class="w-3 h-3 text-amber-400"></i>
-        <span>${p.uncommitted_count} uncommitted</span>
-      </span>
-    ` : '';
+  container.innerHTML = items.map(x =>
+    `<button class="ux-filter" role="tab" type="button" data-filter="${x.key}" aria-selected="${currentFilter === x.key}">${x.label}<span>${x.n}</span></button>`
+  ).join('');
+}
 
-    const wtDirtyBadge = (p.worktree_dirty_count || 0) > 0 ? `
-      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30" title="${p.worktree_dirty_count} arquivos não commitados em worktrees vinculadas">
-        <i data-lucide="git-branch" class="w-3 h-3 text-amber-400"></i>
-        <span>+${p.worktree_dirty_count} wt dirty</span>
-      </span>
-    ` : '';
+function renderProjectRow(p, max30) {
+  const specs = p.total_specs > 0
+    ? `${p.done_specs} de ${p.total_specs} specs<div class="ux-meter"><span style="width:${Math.round((p.done_specs / p.total_specs) * 100)}%"></span></div>`
+    : '<span class="ux-muted">sem specs</span>';
+  const next = p.next_action
+    ? `<p class="ux-next"><em>Próximo:</em> ${escapeHtml(cleanText(p.next_action))}</p>`
+    : (p.current_phase ? `<p class="ux-next"><em>Fase:</em> ${escapeHtml(cleanText(p.current_phase))}</p>` : '<p class="ux-next ux-muted">Sem próxima ação registrada</p>');
+  const flag = p.alexandre_pending_count > 0 ? `<span class="ux-flag">${plural(p.alexandre_pending_count, 'para você', 'para você')}</span>` : '';
+  const dirty = p.uncommitted_count > 0 ? `<span class="ux-dirty">${plural(p.uncommitted_count, 'arquivo sem commit', 'arquivos sem commit')}</span>` : '';
+  const prodAlerts = prodAlertCounts(p.production);
+  const prodRejected = p.production?.status === 'rejected' ? prodSourceBadge(p.production) : '';
+  const w = max30 ? Math.max(p.changes_30d > 0 ? 4 : 0, Math.round((p.changes_30d / max30) * 100)) : 0;
 
-    const divCount = (p.divergence_alerts && p.divergence_alerts.length) || 0;
-    const divergenceBadge = divCount > 0 ? `
-      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/40" title="${escapeHtml(p.divergence_alerts.map(d => d.message).join(' | '))}">
-        <i data-lucide="alert-triangle" class="w-3 h-3 text-amber-400"></i>
-        <span>${divCount} divergência${divCount > 1 ? 's' : ''}</span>
-      </span>
-    ` : '';
+  return `<div class="ux-row" data-action="open-drawer" data-project="${escapeHtml(p.name)}" tabindex="0">
+    <div class="ux-r-name"><span class="ux-dot ${escapeHtml(p.health_status)}" title="${escapeHtml(p.health_reason || '')}"></span>
+      <div><strong>${escapeHtml(p.name)}</strong><span class="ux-r-stack">${escapeHtml(p.stack || '')}</span></div></div>
+    <div class="ux-r-what"><p>${escapeHtml(cleanText(p.purpose) || 'Propósito não documentado')}</p>${next}</div>
+    <div class="ux-r-act"><div class="ux-spark"><div class="ux-spark-bar"><span style="width:${w}%"></span></div>${fmt(p.changes_30d)}</div></div>
+    <div class="ux-r-specs">${specs}</div>
+    <div class="ux-r-flag">${flag}${dirty}${prodAlerts}${prodRejected}</div>
+  </div>`;
+}
 
-    // Alerta do Alexandre
-    const alexandreBadge = p.alexandre_pending_count > 0 ? `
-      <div class="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px] font-bold">
-        <i data-lucide="alert-triangle" class="w-3 h-3 text-amber-400"></i>
-        <span>${p.alexandre_pending_count} Ação</span>
-      </div>
-    ` : '';
+function renderProjectsList(projects) {
+  const container = document.getElementById('ux-groups');
+  if (!container) return;
 
-    // Barra de SDD Score
-    const sddScore = p.sdd_score || 0;
-
-    // Bloco de Continuidade (Fase / Próxima Ação)
-    let continuityBlock = '';
-    if (p.current_phase || p.next_action) {
-      continuityBlock = `
-        <div class="mt-2.5 p-2 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px] space-y-1">
-          ${p.current_phase ? `<div class="text-indigo-300 truncate"><strong class="text-slate-400">Fase:</strong> ${escapeHtml(p.current_phase)}</div>` : ''}
-          ${p.next_action ? `<div class="text-emerald-300 truncate"><strong class="text-slate-400">Próx:</strong> ${escapeHtml(p.next_action)}</div>` : ''}
-        </div>
-      `;
-    }
-
-    // Barra de specs
-    let specsBar = '';
-    if (p.total_specs > 0) {
-      const pct = Math.round((p.done_specs / p.total_specs) * 100);
-      const pointsInfo = p.total_points > 0 ? `<span class="text-[10px] text-indigo-300 font-mono">(${p.done_points || 0}/${p.total_points} pts)</span>` : '';
-      specsBar = `
-        <div class="mt-3 pt-2.5 border-t border-slate-800/80">
-          <div class="flex items-center justify-between text-xs mb-1">
-            <span class="text-slate-400">Specs SDD: <strong class="text-slate-200">${p.done_specs}/${p.total_specs}</strong> ${pointsInfo}</span>
-            <span class="text-xs font-bold ${pct === 100 ? 'text-emerald-400' : 'text-slate-300'}">${pct}%</span>
-          </div>
-          <div class="w-full bg-slate-950 h-2 rounded-full overflow-hidden border border-slate-800">
-            <div class="bg-emerald-500 h-full rounded-full transition-all" style="width: ${pct}%"></div>
-          </div>
-        </div>
-      `;
-    } else {
-      specsBar = `
-        <div class="mt-3 pt-2.5 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-500">
-          <span>Specs SDD: Não configuradas</span>
-        </div>
-      `;
-    }
-
-    // Último commit resumo
-    const lastCommitMsg = p.last_commit_message ? escapeHtml(p.last_commit_message) : 'Sem commits';
-
-    return `
-      <div class="bg-slate-900 border ${p.alexandre_pending_count > 0 ? 'border-amber-500/40' : (p.worktree_clean === 0 ? 'border-amber-500/25' : 'border-slate-800')} rounded-2xl p-5 hover:border-slate-700 transition flex flex-col justify-between shadow-lg shadow-black/20 group">
-        <div>
-          <!-- Header do Card -->
-          <div class="flex items-start justify-between gap-2 mb-2">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              ${healthBadge}
-              ${stackBadge}
-              ${worktreeBadge}
-              ${treeBadge}
-              ${wtDirtyBadge}
-              ${divergenceBadge}
-              ${prodSourceBadge(p.production)}
-              ${prodAlertCounts(p.production)}
-            </div>
-            ${alexandreBadge}
-          </div>
-
-          <!-- Título e SDD Score -->
-          <div class="flex items-center justify-between gap-2 mt-2">
-            <h3 class="font-bold text-base text-white group-hover:text-indigo-300 transition cursor-pointer" onclick="openProjectModal('${escapeHtml(p.name)}')">
-              ${escapeHtml(p.name)}
-            </h3>
-            <span class="text-xs font-mono font-bold px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-300" title="SDD Maturity Score: ${sddScore}%">
-              SDD <strong class="${sddScore >= 70 ? 'text-emerald-400' : (sddScore >= 40 ? 'text-indigo-300' : 'text-amber-300')}">${sddScore}%</strong>
-            </span>
-          </div>
-
-          <!-- Propósito -->
-          <p class="text-xs text-slate-300 line-clamp-2 min-h-[32px] mt-2 leading-relaxed">
-            ${escapeHtml(p.purpose)}
-          </p>
-
-          <!-- Continuidade -->
-          ${continuityBlock}
-
-          <!-- Último Commit -->
-          <div class="mt-3 p-2 rounded-xl bg-slate-950/60 border border-slate-800/60 text-[11px] flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 truncate">
-              <i data-lucide="git-commit" class="w-3.5 h-3.5 text-slate-500 shrink-0"></i>
-              <span class="text-slate-300 truncate" title="${lastCommitMsg}">${lastCommitMsg}</span>
-            </div>
-            ${agentBadge}
-          </div>
-
-          <!-- Métricas de Alterações -->
-          <div class="grid grid-cols-3 gap-1.5 mt-3 text-center">
-            <div class="bg-slate-850 p-2 rounded-lg border border-slate-800">
-              <span class="text-[10px] text-slate-500 block">7 dias</span>
-              <span class="text-xs font-bold ${p.changes_7d > 0 ? 'text-indigo-400' : 'text-slate-400'}">${p.changes_7d}</span>
-            </div>
-            <div class="bg-slate-850 p-2 rounded-lg border border-slate-800">
-              <span class="text-[10px] text-slate-500 block">30 dias</span>
-              <span class="text-xs font-bold ${p.changes_30d > 0 ? 'text-indigo-300' : 'text-slate-400'}">${p.changes_30d}</span>
-            </div>
-            <div class="bg-slate-850 p-2 rounded-lg border border-slate-800">
-              <span class="text-[10px] text-slate-500 block">Total</span>
-              <span class="text-xs font-bold text-slate-200">${p.changes_total}</span>
-            </div>
-          </div>
-
-          <!-- Specs -->
-          ${specsBar}
-        </div>
-
-        <!-- Footer Card -->
-        <div class="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between">
-          <span class="text-[10px] text-slate-500 truncate max-w-[150px]" title="${escapeHtml(p.path)}">${escapeHtml(p.path)}</span>
-          <div class="flex items-center gap-2">
-            <button data-action="focus-spotlight" data-scroll-top="true" data-project="${escapeHtml(p.name)}" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 transition flex items-center gap-1" title="Focar no Spotlight">
-              <i data-lucide="compass" class="w-3.5 h-3.5"></i>
-              <span>Focar</span>
-            </button>
-            <button data-action="open-modal" data-project="${escapeHtml(p.name)}" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 hover:border-indigo-500/40 transition">
-              Detalhes
-            </button>
-          </div>
-        </div>
-      </div>
-    `;
+  const max30 = Math.max(0, ...allProjects.map(p => p.changes_30d || 0));
+  const html = UX_GROUPS.map(g => {
+    const items = projects.filter(p => groupOf(p) === g.key);
+    if (!items.length) return '';
+    return `<div class="ux-group"><div class="ux-group-title"><span class="ux-dot ${g.key}"></span>${g.label} <span class="ux-n">${items.length}</span></div>
+      ${items.map(p => renderProjectRow(p, max30)).join('')}</div>`;
   }).join('');
+
+  const head = '<div class="ux-row ux-head" aria-hidden="true"><div>Projeto</div><div>O que é e o que vem a seguir</div><div>Commits em 30 dias</div><div>Specs entregues</div><div class="ux-r-flag">Atenção</div></div>';
+  container.innerHTML = html ? head + html : '<p class="ux-muted" style="padding:32px 0">Nenhum projeto corresponde à busca. Limpe o campo para ver todos.</p>';
 }
 
 function renderProjectsTable(projects) {
@@ -890,7 +736,7 @@ function renderProjectsTable(projects) {
         <!-- Ação -->
         <td class="py-3 px-4 text-right">
           <div class="flex items-center justify-end gap-1.5">
-            <button onclick="setSpotlightProject('${escapeHtml(p.name)}'); window.scrollTo({top: 0, behavior: 'smooth'});" title="Focar no Spotlight" class="p-1.5 rounded bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 transition">
+            <button data-action="open-drawer" data-project="${escapeHtml(p.name)}" title="Abrir detalhe" class="p-1.5 rounded bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 transition">
               <i data-lucide="compass" class="w-3.5 h-3.5"></i>
             </button>
             <button onclick="openProjectModal('${escapeHtml(p.name)}')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-indigo-300 hover:text-white text-xs font-semibold border border-slate-700 transition">
@@ -1235,110 +1081,59 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
-// ========================================================
-// SPEC 004: PROJECT SPOTLIGHT & SITUATIONAL CLARITY
-// ========================================================
+function openDrawer(name, triggerEl) {
+  const p = allProjects.find(x => x.name === name);
+  if (!p) return;
+  drawerReturnFocus = triggerEl || document.activeElement;
+  const drawer = document.getElementById('ux-drawer');
+  const inner = document.getElementById('ux-drawer-inner');
+  const scrim = document.getElementById('ux-scrim');
+  if (!drawer || !inner || !scrim) return;
 
-let spotlightCurrentProject = null;
+  const pend = allAlexandreActions.filter(a => a.project_name === name);
+  const steps = (p.stepper || []).slice(-8).map(st => `<span class="ux-step ${st.status === 'done' ? 'done' : ''}" title="${escapeHtml(st.title || '')}">${escapeHtml(st.spec_id || st.id)}</span>`).join('');
+  inner.innerHTML = `
+    <div class="ux-d-actions">
+      <button class="ux-btn ux-ghost" type="button" data-action="open-modal" data-project="${escapeHtml(p.name)}">Abrir painel completo</button>
+      <button class="ux-d-close" type="button" id="ux-d-close">Fechar</button>
+    </div>
+    <h2 class="ux-d-title">${escapeHtml(p.name)}</h2>
+    <p class="ux-d-path">${escapeHtml(p.path)}</p>
+    <p class="ux-d-purpose">${escapeHtml(cleanText(p.purpose) || 'Propósito não documentado')}</p>
+    ${p.current_phase ? `<div class="ux-d-section"><h3>Onde está agora</h3><p>${escapeHtml(cleanText(p.current_phase))}</p></div>` : ''}
+    ${p.next_action ? `<div class="ux-d-section"><h3>O que vem a seguir</h3><p>${escapeHtml(cleanText(p.next_action))}</p></div>` : ''}
+    <div class="ux-d-section"><h3>Último commit</h3><p>${escapeHtml(p.last_commit_message || 'Sem commits')}</p>
+      <p class="ux-muted ux-small">${p.last_agent ? escapeHtml(p.last_agent) + ', ' : ''}há ${plural(p.days_since_last_change || 0, 'dia', 'dias')}</p></div>
+    ${pend.length ? `<div class="ux-d-section"><h3>Esperando você</h3><ul class="ux-d-pending">${pend.map(a =>
+      `<li>${escapeHtml(cleanText(a.snippet || a.title).slice(0, 200))} <code>${escapeHtml(a.file_path)}</code></li>`).join('')}</ul></div>` : ''}
+    ${steps ? `<div class="ux-d-section"><h3>Specs recentes</h3><div class="ux-steps">${steps}</div></div>` : ''}
+    <div class="ux-d-section"><dl class="ux-d-facts">
+      <div><dd>${fmt(p.changes_7d)}</dd><dt>commits em 7 dias</dt></div>
+      <div><dd>${fmt(p.changes_30d)}</dd><dt>em 30 dias</dt></div>
+      <div><dd>${p.sdd_score || 0}%</dd><dt>maturidade SDD</dt></div>
+    </dl></div>`;
 
-function getPipelineStageBadge(stage) {
-  switch (stage) {
-    case 'planning':
-      return `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
-        <span class="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
-        <span>1. PLANEJAMENTO</span>
-      </span>`;
-    case 'active':
-      return `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-        <span>2. EM DESENVOLVIMENTO</span>
-      </span>`;
-    case 'validation':
-      return `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-        <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-        <span>3. VALIDAÇÃO & BLOQUEIO</span>
-      </span>`;
-    case 'stable':
-      return `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-800 text-cyan-300 border border-cyan-500/30">
-        <span class="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>
-        <span>4. PUBLICADO & ESTÁVEL</span>
-      </span>`;
-    case 'idle':
-    default:
-      return `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-800 text-slate-400 border border-slate-700">
-        <span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
-        <span>5. HIBERNANDO</span>
-      </span>`;
+  drawer.classList.add('open');
+  drawer.setAttribute('aria-hidden', 'false');
+  scrim.classList.add('open');
+  const closeBtn = document.getElementById('ux-d-close');
+  if (closeBtn) {
+    closeBtn.addEventListener('click', closeDrawer);
+    closeBtn.focus();
   }
 }
 
-function initOrUpdateSpotlight() {
-  const select = document.getElementById('spotlight-project-select');
-  if (!select || !allProjects || allProjects.length === 0) return;
-
-  const savedName = localStorage.getItem('spotlight_selected_project');
-  let target = allProjects.find(p => p.name === savedName);
-  
-  // Se não houver salvo ou não for encontrado, prioriza projetos com pendências do Alexandre ou o mais ativo
-  if (!target) {
-    target = allProjects.find(p => p.alexandre_pending_count > 0) || allProjects[0];
+function closeDrawer() {
+  const drawer = document.getElementById('ux-drawer');
+  const scrim = document.getElementById('ux-scrim');
+  if (!drawer || !drawer.classList.contains('open')) return;
+  drawer.classList.remove('open');
+  drawer.setAttribute('aria-hidden', 'true');
+  if (scrim) scrim.classList.remove('open');
+  if (drawerReturnFocus && typeof drawerReturnFocus.focus === 'function') {
+    drawerReturnFocus.focus();
   }
-
-  // Popula o select ordenado por nome
-  const sortedProjects = [...allProjects].sort((a, b) => a.name.localeCompare(b.name));
-  select.innerHTML = sortedProjects.map(p => {
-    const isSelected = target && p.name === target.name ? 'selected' : '';
-    const pendingDot = p.alexandre_pending_count > 0 ? '⚠️ ' : '';
-    return `<option value="${escapeHtml(p.name)}" ${isSelected}>${pendingDot}${escapeHtml(p.name)} (${escapeHtml(p.stack || 'Stack')})</option>`;
-  }).join('');
-
-  if (target) {
-    setSpotlightProject(target.name);
-  }
-}
-
-function navigateSpotlight(direction) {
-  if (!allProjects || allProjects.length === 0) return;
-  const select = document.getElementById('spotlight-project-select');
-  if (!select) return;
-
-  const sortedProjects = [...allProjects].sort((a, b) => a.name.localeCompare(b.name));
-  const currentIdx = sortedProjects.findIndex(p => p.name === spotlightCurrentProject?.name);
-  let nextIdx = currentIdx + direction;
-  if (nextIdx < 0) nextIdx = sortedProjects.length - 1;
-  if (nextIdx >= sortedProjects.length) nextIdx = 0;
-
-  const nextProject = sortedProjects[nextIdx];
-  if (nextProject) {
-    select.value = nextProject.name;
-    setSpotlightProject(nextProject.name);
-  }
-}
-
-function setSpotlightProject(projectName) {
-  const project = allProjects.find(p => p.name === projectName);
-  if (!project) return;
-
-  spotlightCurrentProject = project;
-  localStorage.setItem('spotlight_selected_project', project.name);
-
-  const select = document.getElementById('spotlight-project-select');
-  if (select && select.value !== project.name) {
-    select.value = project.name;
-  }
-
-  // Atualiza badges rápidos na barra de topo
-  const quickBadges = document.getElementById('spotlight-quick-badges');
-  if (quickBadges) {
-    const healthBadge = getHealthBadge(project.health_status, project.health_reason);
-    const stageBadge = getPipelineStageBadge(project.pipeline_stage);
-    const pendingBadge = project.alexandre_pending_count > 0
-      ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">⚠️ ${project.alexandre_pending_count} p/ Alexandre</span>`
-      : '';
-    quickBadges.innerHTML = `${stageBadge} ${healthBadge} ${pendingBadge}`;
-  }
-
-  renderSpotlightPanel(project);
+  drawerReturnFocus = null;
 }
 
 function copyCommandToClipboard(cmd) {
@@ -1350,294 +1145,7 @@ function copyCommandToClipboard(cmd) {
 }
 
 window.openProjectModal = openProjectModal;
-window.setSpotlightProject = setSpotlightProject;
 window.copyCommandToClipboard = copyCommandToClipboard;
-
-function renderSpotlightPanel(p) {
-  const panel = document.getElementById('project-spotlight-panel');
-  if (!panel) return;
-
-  const stackBadge = getStackBadge(p.stack);
-  const healthBadge = getHealthBadge(p.health_status, p.health_reason);
-  const stageBadge = getPipelineStageBadge(p.pipeline_stage);
-  const agentBadge = getAgentBadge(p.last_agent);
-
-  const treeStatusBadge = p.worktree_clean === 0
-    ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">⚠️ ${p.uncommitted_count} modificados</span>`
-    : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">✓ Árvore Limpa</span>`;
-
-  // Comandos de desenvolvimento
-  let commandsList = [];
-  try {
-    commandsList = typeof p.commands === 'string' ? JSON.parse(p.commands) : (p.commands || []);
-  } catch (e) {
-    commandsList = [];
-  }
-
-  // Stepper Visual de Specs
-  const stepper = p.stepper || [];
-  let stepperHtml = '';
-  if (stepper.length === 0) {
-    stepperHtml = `<div class="text-xs text-slate-500 italic py-2">Sem specs formais registradas neste projeto.</div>`;
-  } else {
-    stepperHtml = `
-      <div class="flex items-center gap-1.5 flex-wrap py-1">
-        ${stepper.map((step, idx) => {
-          let stepBadgeClass = 'bg-slate-800 text-slate-400 border-slate-700';
-          let stepIcon = 'circle';
-          if (step.status === 'done') {
-            stepBadgeClass = 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
-            stepIcon = 'check-circle';
-          } else if (step.status === 'in_progress') {
-            stepBadgeClass = 'bg-amber-500/20 text-amber-300 border-amber-500/40 ring-1 ring-amber-500/50';
-            stepIcon = 'clock';
-          }
-
-          const arrow = idx < stepper.length - 1 ? `<i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-600 shrink-0"></i>` : '';
-          const weightBadge = step.weight ? `<span class="text-[9px] font-mono font-bold px-1 py-0.5 rounded bg-indigo-950/80 text-indigo-300 border border-indigo-500/30">P${step.weight}</span>` : '';
-
-          return `
-            <div class="flex items-center gap-1.5">
-              <span class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold border ${stepBadgeClass}" title="${escapeHtml(step.title || '')}">
-                <i data-lucide="${stepIcon}" class="w-3 h-3"></i>
-                <span class="font-mono">${escapeHtml(step.id)}</span>
-                ${weightBadge}
-                ${step.status === 'in_progress' ? `<span class="text-[10px] font-bold text-amber-200">(${step.progress}%)</span>` : ''}
-              </span>
-              ${arrow}
-            </div>
-          `;
-        }).join('')}
-      </div>
-    `;
-  }
-
-  // Atenção Crítica (Ações para o Alexandre)
-  const alexandreActions = (allAlexandreActions || []).filter(a => a.project_name === p.name);
-  let attentionHtml = '';
-  if (alexandreActions.length > 0) {
-    attentionHtml = `
-      <div class="bg-amber-950/40 border border-amber-500/40 rounded-xl p-3 space-y-2">
-        <div class="flex items-center gap-2 text-amber-300 font-bold text-xs uppercase tracking-wide">
-          <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-400"></i>
-          <span>Atenção Crítica: ${alexandreActions.length} Pendência(s) Aguardando o Alexandre</span>
-        </div>
-        <div class="space-y-1.5">
-          ${alexandreActions.slice(0, 3).map(act => `
-            <div class="text-xs text-slate-300 bg-slate-900/80 p-2 rounded-lg border border-amber-500/20">
-              <div class="font-semibold text-amber-200">${escapeHtml(act.title)}</div>
-              ${act.snippet ? `<div class="text-[11px] text-slate-400 italic mt-0.5 line-clamp-1">"${escapeHtml(act.snippet)}"</div>` : ''}
-              <div class="text-[10px] font-mono text-slate-500 mt-1">${escapeHtml(act.file_path)}</div>
-            </div>
-          `).join('')}
-        </div>
-      </div>
-    `;
-  } else {
-    attentionHtml = `
-      <div class="bg-slate-950/50 border border-slate-800 rounded-xl p-3 flex items-center gap-2.5 text-xs text-slate-400">
-        <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400 shrink-0"></i>
-        <span>Nenhum bloqueio ou aprovação pendente para o Alexandre neste projeto.</span>
-      </div>
-    `;
-  }
-
-  // Worktrees ativas
-  const worktreesList = p.worktrees || [];
-  let worktreesHtml = '';
-  if (worktreesList.length > 0) {
-    worktreesHtml = `
-      <div class="flex items-center gap-2 flex-wrap">
-        <span class="text-xs text-slate-400 font-semibold">Worktrees Paralelas:</span>
-        ${worktreesList.map(wt => `
-          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono bg-slate-950 text-indigo-300 border border-indigo-500/30" title="${escapeHtml(wt.path)} (${escapeHtml(wt.branch)})">
-            <i data-lucide="git-branch" class="w-3 h-3 text-indigo-400"></i>
-            <span class="font-bold">${escapeHtml(wt.name)}</span>
-            <span class="text-slate-500">(${escapeHtml(wt.branch)})</span>
-          </span>
-        `).join('')}
-      </div>
-    `;
-  }
-
-  // Comandos rápidos
-  let commandsHtml = '';
-  if (commandsList.length > 0) {
-    commandsHtml = `
-      <div class="flex items-center gap-2 flex-wrap">
-        <span class="text-xs text-slate-400 font-semibold">Comandos Rápidos:</span>
-        ${commandsList.map(cmd => `
-          <button onclick="copyCommandToClipboard('${escapeHtml(cmd)}')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-mono bg-slate-950 hover:bg-slate-800 text-emerald-300 hover:text-white border border-slate-700 hover:border-emerald-500/50 transition shadow-sm" title="Clique para copiar">
-            <i data-lucide="terminal" class="w-3 h-3 text-emerald-400"></i>
-            <span>${escapeHtml(cmd)}</span>
-            <i data-lucide="copy" class="w-3 h-3 text-slate-500"></i>
-          </button>
-        `).join('')}
-      </div>
-    `;
-  }
-
-  // Divergencias detectadas (Docs vs Git / Controle v2)
-  const divergences = p.divergence_alerts || [];
-  const divergenceBanner = divergences.length > 0 ? `
-    <div class="bg-amber-950/30 border border-amber-500/35 rounded-xl p-2.5 flex flex-wrap items-center gap-2 text-xs text-amber-200">
-      <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-400 shrink-0"></i>
-      <span class="font-bold">Divergências detectadas:</span>
-      ${divergences.map(d => `<span class="px-2 py-0.5 rounded bg-slate-900/80 border border-amber-500/25 text-[11px]">${escapeHtml(d.message)}</span>`).join('')}
-    </div>
-  ` : '';
-
-  panel.innerHTML = `
-    <!-- Header do Spotlight -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
-      <div>
-        <div class="flex items-center gap-2.5 flex-wrap">
-          <h2 class="text-xl font-extrabold text-white tracking-tight">${escapeHtml(p.name)}</h2>
-          ${stackBadge}
-          ${stageBadge}
-          ${healthBadge}
-          ${treeStatusBadge}
-        </div>
-        <div class="flex items-center gap-2 mt-1 text-xs text-slate-400 font-mono">
-          <i data-lucide="folder" class="w-3.5 h-3.5 text-slate-500"></i>
-          <span>${escapeHtml(p.path)}</span>
-          <span class="text-slate-600">&bull;</span>
-          <i data-lucide="git-branch" class="w-3.5 h-3.5 text-slate-500"></i>
-          <span class="text-indigo-400 font-bold">${escapeHtml(p.current_branch || 'main')}</span>
-        </div>
-      </div>
-      <div class="flex items-center gap-2 shrink-0">
-        <button onclick="openProjectModal('${escapeHtml(p.name)}')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md shadow-indigo-600/20 transition">
-          <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
-          <span>Abrir Painel Completo</span>
-        </button>
-      </div>
-    </div>
-
-    <!-- Tríade de Clareza Situacional: 3 Colunas Executivas -->
-    ${divergenceBanner}
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-      
-      <!-- Coluna 1: Onde Parou -->
-      <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-4 flex flex-col justify-between space-y-3">
-        <div>
-          <div class="flex items-center gap-2 text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
-            <div class="w-5 h-5 rounded-md bg-indigo-500/20 text-indigo-400 flex items-center justify-center">
-              <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
-            </div>
-            <span>1. Onde Parou</span>
-          </div>
-
-          <div class="space-y-2">
-            <div>
-              <div class="text-[10px] text-slate-500 font-semibold uppercase">Último Marco Entregue / Tag</div>
-              <div class="text-xs font-bold text-slate-200 mt-0.5">
-                ${p.last_tag ? `<span class="inline-flex items-center gap-1 font-mono text-cyan-300 bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-500/30"><i data-lucide="tag" class="w-3 h-3"></i> ${escapeHtml(p.last_tag)}</span>` : '<span class="text-slate-500">Sem tags de release formais</span>'}
-              </div>
-            </div>
-
-            <div>
-              <div class="text-[10px] text-slate-500 font-semibold uppercase">Último Commit</div>
-              <div class="p-2 rounded-lg bg-slate-900 border border-slate-800 mt-1">
-                <div class="text-xs font-medium text-slate-200 line-clamp-2 leading-snug">
-                  ${p.last_commit_message ? escapeHtml(p.last_commit_message) : 'Nenhum commit registrado'}
-                </div>
-                <div class="flex items-center justify-between gap-2 mt-2 pt-1.5 border-t border-slate-800/60 text-[10px]">
-                  <span class="font-mono text-slate-400">${p.last_commit_hash ? p.last_commit_hash.slice(0, 7) : '-'} &bull; ${escapeHtml(p.last_commit_date_relative || 'recentemente')}</span>
-                  ${agentBadge}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="pt-2 border-t border-slate-800/60">
-          <div class="text-[10px] text-slate-500 font-semibold uppercase">Propósito Executivo</div>
-          <div class="text-xs text-slate-300 italic mt-0.5 line-clamp-2">
-            "${escapeHtml(p.purpose || 'Propósito não documentado.')}"
-          </div>
-        </div>
-      </div>
-
-      <!-- Coluna 2: Onde Está Agora -->
-      <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-4 flex flex-col justify-between space-y-3">
-        <div>
-          <div class="flex items-center gap-2 text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
-            <div class="w-5 h-5 rounded-md bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
-              <i data-lucide="play-circle" class="w-3.5 h-3.5"></i>
-            </div>
-            <span>2. Onde Está Agora</span>
-          </div>
-
-          <div class="space-y-2.5">
-            <div>
-              <div class="text-[10px] text-slate-500 font-semibold uppercase">Fase Ativa Atual</div>
-              <div class="text-xs font-bold text-emerald-300 mt-0.5 bg-emerald-950/30 border border-emerald-500/25 p-2 rounded-lg">
-                ${escapeHtml(p.current_phase || 'Em operação contínua')}
-              </div>
-            </div>
-
-            <div>
-              <div class="text-[10px] text-slate-500 font-semibold uppercase mb-1">Stepper de Marcos / Specs ${p.total_points > 0 ? `<span class="text-indigo-300 font-mono">(${p.done_points || 0}/${p.total_points} pts)</span>` : ''}</div>
-              ${stepperHtml}
-            </div>
-          </div>
-        </div>
-
-        <div class="pt-2 border-t border-slate-800/60 flex items-center justify-between text-xs">
-          <div>
-            <span class="text-[10px] text-slate-500 uppercase block">Maturidade SDD</span>
-            <span class="font-extrabold text-indigo-300">${p.sdd_score || 0}/100</span>
-          </div>
-          <div class="text-right">
-            <span class="text-[10px] text-slate-500 uppercase block">Commits Recentes</span>
-            <span class="font-bold text-slate-300">${p.changes_24h || 0} (24h) &bull; ${p.changes_7d || 0} (7d)</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Coluna 3: O Que Vem a Seguir -->
-      <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-4 flex flex-col justify-between space-y-3">
-        <div>
-          <div class="flex items-center gap-2 text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
-            <div class="w-5 h-5 rounded-md bg-indigo-500/20 text-indigo-400 flex items-center justify-center">
-              <i data-lucide="arrow-right-circle" class="w-3.5 h-3.5"></i>
-            </div>
-            <span>3. O Que Vem a Seguir</span>
-          </div>
-
-          <div class="space-y-2">
-            <div>
-              <div class="text-[10px] text-slate-500 font-semibold uppercase">Próxima Ação Concreta</div>
-              <div class="text-xs font-bold text-indigo-200 mt-0.5 bg-indigo-950/40 border border-indigo-500/30 p-2.5 rounded-lg leading-snug">
-                ${escapeHtml(p.next_action || 'Definir próximas tarefas no TASKS.md')}
-              </div>
-            </div>
-
-            <!-- Bloco de Atenção Crítica -->
-            ${attentionHtml}
-          </div>
-        </div>
-
-        <div class="pt-2 border-t border-slate-800/60 flex items-center justify-between text-[11px] text-slate-400">
-          <span>Inatividade: <strong class="text-slate-300">${p.days_since_last_change ?? '-'} dias</strong></span>
-          <span>Specs: <strong class="text-emerald-400">${p.done_specs || 0}</strong> de <strong>${p.total_specs || 0}</strong> concluídas ${p.total_points > 0 ? `(<strong class="text-indigo-300 font-mono">${p.done_points || 0}/${p.total_points} pts</strong>)` : ''}</span>
-        </div>
-      </div>
-
-    </div>
-
-    <!-- Barra Inferior: Radar de Worktrees e Comandos Rápidos -->
-    ${(worktreesHtml || commandsHtml) ? `
-      <div class="pt-3 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        ${commandsHtml}
-        ${worktreesHtml}
-      </div>
-    ` : ''}
-  `;
-
-  lucide.createIcons();
-}
 
 function renderProjectsPipeline(projects) {
   const container = document.getElementById('pipeline-columns-grid');
@@ -1679,13 +1187,12 @@ function renderProjectsPipeline(projects) {
               Nenhum projeto neste estágio
             </div>
           ` : stageProjects.map(p => {
-            const isSpotlighted = spotlightCurrentProject && spotlightCurrentProject.name === p.name;
-            const borderClass = isSpotlighted ? 'border-indigo-500 ring-1 ring-indigo-500/40 bg-indigo-950/20' : 'border-slate-800 hover:border-slate-700 bg-slate-950/60';
+            const borderClass = 'border-slate-800 hover:border-slate-700 bg-slate-950/60';
             const stackBadge = getStackBadge(p.stack);
             const agentBadge = getAgentBadge(p.last_agent);
 
             return `
-              <div class="p-3 rounded-xl border ${borderClass} transition cursor-pointer group shadow-sm" onclick="setSpotlightProject('${escapeHtml(p.name)}')" ondblclick="openProjectModal('${escapeHtml(p.name)}')">
+              <div class="p-3 rounded-xl border ${borderClass} transition cursor-pointer group shadow-sm" data-action="open-drawer" data-project="${escapeHtml(p.name)}" ondblclick="openProjectModal('${escapeHtml(p.name)}')">
                 <div class="flex items-start justify-between gap-2">
                   <div class="font-bold text-xs text-white group-hover:text-indigo-300 transition truncate" title="${escapeHtml(p.name)}">
                     ${escapeHtml(p.name)}

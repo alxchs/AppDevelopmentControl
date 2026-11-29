@@ -8,7 +8,7 @@
     "start": "node src/server.js",
     "scan": "node src/cli-scan.js",
     "check:version": "node tools/check-version-bump.mjs",
-    "test": "node test/test_all.mjs && node test/test_production_v2.mjs && node test/test_security_resilience.mjs && node test/test_clarity_spec10.mjs && node test/test_version_spec11.mjs"
+    "test": "node test/test_all.mjs && node test/test_production_v2.mjs && node test/test_security_resilience.mjs && node test/test_clarity_spec10.mjs && node test/test_version_spec11.mjs && node test/test_visual_spec12.mjs"
   },
   "keywords": [
     "dashboard",

@@ -28,3 +28,9 @@ Leia antes de qualquer tarefa. Mantido pela Claude a partir das auditorias.
 ### Testes
 - Arquivo temporário de teste vai para o `%TEMP%`, nunca para `test/`. Gere o caminho **uma vez**, guarde numa variável e apague essa mesma variável no `finally`. O erro encontrado: o `test_security_resilience.mjs` gerava `temp-close-${Date.now()}.db` duas vezes, então a limpeza nunca achava o arquivo e sobrava um `.db` por execução.
 - Teste não escreve no banco real (`app_development_control.db`). Use `new AppDb(<caminho temporário>)` e `createServer({ db, scanner })`.
+
+### Visual da dashboard (SPEC-0012), validado na prévia 5034ebf
+- Classes novas vão em `public/styles.css` com prefixo `ux-`. Nunca nomes soltos (`.row`, `.group`, `.dot`): o Tailwind local já usa `group`/`hidden` e há colisão.
+- Cores só pelos tokens `--ux-*`: indigo `--ux-accent` é o único acento clicável; emerald `--ux-done` é entregue; amber `--ux-attention` só para o que depende do Alexandre. Vermelho proibido (o teste 0007:NFR-004 varre `public/`).
+- Fontes do Windows (`Bahnschrift` títulos/números, `Segoe UI Variable Text` corpo), nunca fonte externa. Texto mínimo 12 px; sem CAIXA ALTA em rótulo; sem emoji em filtro.
+- Captura de tela para prova: Chrome `--headless=new --window-size=LxA --virtual-time-budget=8000 --screenshot=<caminho absoluto>` com servidor em `PORT=3399`. Abaixo de 500 px de largura o headless corta errado: use 600.

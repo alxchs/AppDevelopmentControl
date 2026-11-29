@@ -8,20 +8,20 @@
     "status": "active",
     "migration_status": "migrated",
     "baseline_at": "2026-11-13T10:00:00-03:00",
-    "last_updated_at": "2026-11-26T08:35:00-03:00",
-    "last_updated_by": "AGY"
+    "last_updated_at": "2026-11-28T22:40:00-03:00",
+    "last_updated_by": "Claude"
   },
   "summary": {
-    "spec_count": 11,
+    "spec_count": 12,
     "task_count": null,
     "status_counts": {
       "completed": 6,
       "in_validation": 5,
-      "in_progress": 0
+      "in_progress": 1
     },
-    "total_points": 53,
+    "total_points": 58,
     "completed_points_equivalent": 24,
-    "remaining_points": 29,
+    "remaining_points": 34,
     "original_estimate_hours": 42,
     "current_estimate_hours": 42,
     "actual_hours": null,
@@ -704,6 +704,55 @@
         "docs/specs/011-be-fe-version-badge/spec.md",
         "docs/specs/011-be-fe-version-badge/plan.md",
         "docs/specs/011-be-fe-version-badge/tasks.md"
+      ],
+      "migration_status": "native_v2"
+    },
+    {
+      "id": "SPEC-0012",
+      "legacy_ids": [],
+      "title": "Novo visual da dashboard: frase-resumo, Esperando voce, lista agrupada por situacao e gaveta de detalhe",
+      "type": "feature",
+      "state": "completed",
+      "category": "finalizadas",
+      "priority": null,
+      "owner": "AGY",
+      "points": 5,
+      "points_confidence": "medium",
+      "points_justification": "Peso 5: so frontend (index.html, app.js, styles.css), porte de previa ja validada com dados reais; remove spotlight, KPIs, graficos e cartoes.",
+      "hours": {
+        "original": null,
+        "current": null,
+        "actual": null,
+        "remaining": null,
+        "actual_method": null,
+        "note": "horas nao estimadas"
+      },
+      "progress": {
+        "development": 100,
+        "test_validation": 100,
+        "integration": 100,
+        "documentation": 100,
+        "overall_rule": "media simples das 4 dimensoes"
+      },
+      "progress_note": "SPEC-0012 concluida e aprovada pela Claude (29/11/2026): AC-1..AC-9 validados (npm test + CDP headless + evidencia/perf.md).",
+      "evidence": [
+        {
+          "kind": "doc",
+          "ref": "docs/specs/012-visual-refresh/spec.md",
+          "note": "aprovada pelo Alexandre em 28/11/2026"
+        },
+        {
+          "kind": "test",
+          "ref": "test/test_visual_spec12.mjs",
+          "note": "suite completa npm test verde + capturas headless e perf.md em evidencia/"
+        }
+      ],
+      "blockers": [],
+      "dependencies": [],
+      "source_files": [
+        "docs/specs/012-visual-refresh/spec.md",
+        "docs/specs/012-visual-refresh/plan.md",
+        "docs/specs/012-visual-refresh/tasks.md"
       ],
       "migration_status": "native_v2"
     }

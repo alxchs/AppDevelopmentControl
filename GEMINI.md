@@ -6,5 +6,4 @@ Leia obrigatoriamente:
 - `STATUS.md`
 - `DECISIONS.md`
 - `docs/agents/PLAYBOOK.md`
-- `C:\Users\alxch\.dev-method\METODO.md`
 
