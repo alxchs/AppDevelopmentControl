@@ -2,13 +2,20 @@
 import { showToast } from './js/toast.js';
 import { api } from './js/api.js';
 import { FRONTEND_VERSION } from './js/version.js';
+import { initThemeMenu } from './js/theme.js';
+import { initProjectPage, pageHref } from './js/project-page.js';
+import { renderRadar } from './js/radar.js';
+import { initPalette } from './js/palette.js';
+import { initDepMap } from './js/depmap.js';
+import { initTimeline, renderPortfolioTimeline } from './js/timeline.js';
+import { initInboxPage, setInboxActions, onInboxChange, inboxHref, sortOpen } from './js/inbox.js';
 
 let allProjects = [];
 let allAlexandreActions = [];
 let kpiData = null;
 let currentFilter = 'all';
 let currentSort = 'priority';
-let currentViewMode = 'list'; // 'list', 'pipeline' ou 'table'
+let currentViewMode = 'list'; // 'list', 'pipeline', 'table' ou 'radar'
 let showAllWaiting = false;
 let selectedProject = null;
 let drawerReturnFocus = null;
@@ -29,6 +36,29 @@ function groupOf(p) {
 // Inicialização
 document.addEventListener('DOMContentLoaded', async () => {
   setupEventListeners();
+  initThemeMenu();
+  initTimeline();
+  initDepMap();
+  initInboxPage({ onShow: () => { closeDrawer(); closeModal(); } });
+  const palette = initPalette({ commands: [
+    { id: 'sync', label: 'Sincronizar', keywords: 'varrer atualizar scan', run: () => document.getElementById('btn-rescan').click() },
+    { id: 'briefing', label: 'Baixar briefing', keywords: 'notebooklm exportar', run: () => document.getElementById('btn-export-notebooklm').click() },
+    { id: 'new', label: 'Novo projeto', keywords: 'adicionar pasta registrar', run: () => document.getElementById('btn-add-project').click() },
+    { id: 'inbox', label: 'Abrir caixa de entrada', keywords: 'esperando voce pendencias', run: () => { location.hash = '#/inbox'; } },
+    { id: 'radar', label: 'Ver radar do portfólio', keywords: 'grafico bolhas', run: () => { location.hash = '#/'; setViewMode('radar'); } },
+    { id: 'timeline', label: 'Ver linha do tempo do portfólio', keywords: 'calendario ritmo commits', run: () => { location.hash = '#/'; setViewMode('timeline'); } },
+    { id: 'home', label: 'Voltar ao painel', keywords: 'inicio lista', run: () => { location.hash = '#/'; } }
+  ] });
+  const btnSearch = document.getElementById('btn-search');
+  if (btnSearch) btnSearch.addEventListener('click', () => palette.open());
+  initProjectPage({ onShow: () => { closeDrawer(); closeModal(); } });
+  onInboxChange(({ project, open_count }) => {
+    const p = allProjects.find(x => x.name === project);
+    if (p && typeof open_count === 'number') p.alexandre_pending_count = open_count;
+    renderHero(kpiData);
+    renderWaiting();
+    applyFilterAndRender();
+  });
   renderVersions(null);
   await loadAllData();
   lucide.createIcons();
@@ -64,6 +94,10 @@ function setupEventListeners() {
     if (action === 'open-modal' && projectName) {
       closeDrawer();
       openProjectModal(projectName);
+    } else if (action === 'open-inbox') {
+      location.hash = inboxHref(btn.dataset.fp);
+    } else if (action === 'open-page') {
+      // link comum (#/p/...): o navegador troca o hash e a pagina do projeto abre
     } else if (action === 'open-drawer' && projectName) {
       openDrawer(projectName, btn);
     } else if (action === 'show-all-waiting') {
@@ -87,7 +121,11 @@ function setupEventListeners() {
       }
       return;
     }
-    if (e.key === 'Enter' && e.target.matches('.ux-row, .ux-waiting-item')) {
+    if (e.key === 'Enter' && e.target.matches('.ux-waiting-item')) {
+      location.hash = inboxHref(e.target.dataset.fp);
+      return;
+    }
+    if (e.key === 'Enter' && e.target.matches('.ux-row')) {
       const name = e.target.dataset.project;
       if (name) openDrawer(name, e.target);
     }
@@ -130,6 +168,10 @@ function setupEventListeners() {
   document.getElementById('btn-view-table').addEventListener('click', () => {
     setViewMode('table');
   });
+  const btnViewRadar = document.getElementById('btn-view-radar');
+  if (btnViewRadar) btnViewRadar.addEventListener('click', () => setViewMode('radar'));
+  const btnViewTimeline = document.getElementById('btn-view-timeline');
+  if (btnViewTimeline) btnViewTimeline.addEventListener('click', () => setViewMode('timeline'));
 
   // Filtros rápidos (delegação)
   const filterChips = document.getElementById('filter-chips');
@@ -192,6 +234,14 @@ function setViewMode(mode) {
   if (btnList) btnList.setAttribute('aria-pressed', mode === 'list' ? 'true' : 'false');
   if (btnPipeline) btnPipeline.setAttribute('aria-pressed', mode === 'pipeline' ? 'true' : 'false');
   if (btnTable) btnTable.setAttribute('aria-pressed', mode === 'table' ? 'true' : 'false');
+  const btnRadar = document.getElementById('btn-view-radar');
+  const radarSection = document.getElementById('projects-radar-container');
+  if (btnRadar) btnRadar.setAttribute('aria-pressed', mode === 'radar' ? 'true' : 'false');
+  if (radarSection) radarSection.classList.toggle('hidden', mode !== 'radar');
+  const btnTimeline = document.getElementById('btn-view-timeline');
+  const timelineSection = document.getElementById('projects-timeline-container');
+  if (btnTimeline) btnTimeline.setAttribute('aria-pressed', mode === 'timeline' ? 'true' : 'false');
+  if (timelineSection) timelineSection.classList.toggle('hidden', mode !== 'timeline');
 
   if (mode === 'list') {
     if (listSection) listSection.classList.remove('hidden');
@@ -200,6 +250,10 @@ function setViewMode(mode) {
   } else if (mode === 'pipeline') {
     if (listSection) listSection.classList.add('hidden');
     if (pipelineSection) pipelineSection.classList.remove('hidden');
+    tableSection.classList.add('hidden');
+  } else if (mode === 'radar' || mode === 'timeline') {
+    if (listSection) listSection.classList.add('hidden');
+    if (pipelineSection) pipelineSection.classList.add('hidden');
     tableSection.classList.add('hidden');
   } else {
     if (listSection) listSection.classList.add('hidden');
@@ -244,6 +298,7 @@ async function loadAllData() {
     if (statusRes) renderScanStatus(statusRes);
     allProjects = projectsRes || [];
     allAlexandreActions = actionsRes || [];
+    setInboxActions(allAlexandreActions);
     if (kpisRes) {
       kpiData = kpisRes;
     }
@@ -327,10 +382,11 @@ function renderHero(kpis) {
   const subEl = document.getElementById('ux-hero-sub');
   if (!titleEl || !subEl) return;
 
-  const byProject = new Set(allAlexandreActions.map(a => a.project_name));
+  const openList = allAlexandreActions.filter(a => a.mark !== 'dismissed');
+  const byProject = new Set(openList.map(a => a.project_name));
   const movedThisWeek = allProjects.filter(p => (p.changes_7d || 0) > 0).length;
-  titleEl.innerHTML = allAlexandreActions.length
-    ? `<b>${plural(allAlexandreActions.length, 'item espera', 'itens esperam')}</b> sua decisão em <b>${plural(byProject.size, 'projeto', 'projetos')}</b>. ${plural(movedThisWeek, 'projeto andou', 'projetos andaram')} nesta semana.`
+  titleEl.innerHTML = openList.length
+    ? `<b>${plural(openList.length, 'item espera', 'itens esperam')}</b> sua decisão em <b>${plural(byProject.size, 'projeto', 'projetos')}</b>. ${plural(movedThisWeek, 'projeto andou', 'projetos andaram')} nesta semana.`
     : `Nada espera por você agora. ${plural(movedThisWeek, 'projeto andou', 'projetos andaram')} nesta semana.`;
 
   const stalled = allProjects
@@ -348,14 +404,19 @@ function renderWaiting() {
   const countEl = document.getElementById('ux-waiting-count');
   if (!listEl) return;
 
+  // SPEC-0015: so o que ainda e pendencia; "visto" desce para o fim de cada projeto e projetos so com vistos vao para baixo.
+  const open = sortOpen(allAlexandreActions);
   const map = new Map();
-  for (const a of allAlexandreActions) {
+  for (const a of open) {
     if (!map.has(a.project_name)) map.set(a.project_name, []);
     map.get(a.project_name).push(a);
   }
-  const entries = [...map.entries()].sort((a, b) => b[1].length - a[1].length);
+  const unseen = (items) => items.filter(a => a.mark !== 'seen').length;
+  const entries = [...map.entries()].sort((a, b) => (unseen(b[1]) > 0) - (unseen(a[1]) > 0) || b[1].length - a[1].length);
   if (countEl) {
-    countEl.textContent = entries.length ? plural(allAlexandreActions.length, 'item', 'itens') : '';
+    countEl.innerHTML = entries.length
+      ? `${plural(open.length, 'item', 'itens')} · <a class="ux-w-inbox" href="${inboxHref()}">Abrir caixa de entrada</a>`
+      : '';
   }
 
   if (!entries.length) {
@@ -367,7 +428,7 @@ function renderWaiting() {
   listEl.innerHTML = shown.map(([name, items]) => {
     const first = items[0];
     const text = cleanText(first.snippet || first.title).slice(0, 160);
-    return `<li class="ux-waiting-item" data-action="open-drawer" data-project="${escapeHtml(name)}" tabindex="0">
+    return `<li class="ux-waiting-item${unseen(items) ? '' : ' seen'}" data-action="open-inbox" data-fp="${escapeHtml(first.fingerprint || '')}" data-project="${escapeHtml(name)}" tabindex="0">
       <div><div class="ux-w-project">${escapeHtml(name)}</div><div class="ux-w-text">${escapeHtml(text)}</div></div>
       <span class="ux-w-count">${items.length > 1 ? plural(items.length, 'item', 'itens') : escapeHtml(first.file_path || '')}</span>
     </li>`;
@@ -504,6 +565,10 @@ function applyFilterAndRender() {
     renderProjectsList(filtered);
   } else if (currentViewMode === 'pipeline') {
     renderProjectsPipeline(filtered);
+  } else if (currentViewMode === 'radar') {
+    renderRadar(document.getElementById('projects-radar-container'), filtered);
+  } else if (currentViewMode === 'timeline') {
+    renderPortfolioTimeline(document.getElementById('projects-timeline-container'), filtered);
   } else {
     renderProjectsTable(filtered);
   }
@@ -626,7 +691,7 @@ function renderProjectRow(p, max30) {
 
   return `<div class="ux-row" data-action="open-drawer" data-project="${escapeHtml(p.name)}" tabindex="0">
     <div class="ux-r-name"><span class="ux-dot ${escapeHtml(p.health_status)}" title="${escapeHtml(p.health_reason || '')}"></span>
-      <div><strong>${escapeHtml(p.name)}</strong><span class="ux-r-stack">${escapeHtml(p.stack || '')}</span></div></div>
+      <div><a class="ux-r-link" href="${pageHref(p.name)}" data-action="open-page"><strong>${escapeHtml(p.name)}</strong></a><span class="ux-r-stack">${escapeHtml(p.stack || '')}</span></div></div>
     <div class="ux-r-what"><p>${escapeHtml(cleanText(p.purpose) || 'Propósito não documentado')}</p>${next}</div>
     <div class="ux-r-act"><div class="ux-spark"><div class="ux-spark-bar"><span style="width:${w}%"></span></div>${fmt(p.changes_30d)}</div></div>
     <div class="ux-r-specs">${specs}</div>
@@ -736,10 +801,13 @@ function renderProjectsTable(projects) {
         <!-- Ação -->
         <td class="py-3 px-4 text-right">
           <div class="flex items-center justify-end gap-1.5">
+            <a href="${pageHref(p.name)}" data-action="open-page" title="Abrir página do projeto" aria-label="Abrir página de ${escapeHtml(p.name)}" class="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 transition">
+              <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+            </a>
             <button data-action="open-drawer" data-project="${escapeHtml(p.name)}" title="Abrir detalhe" class="p-1.5 rounded bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 transition">
               <i data-lucide="compass" class="w-3.5 h-3.5"></i>
             </button>
-            <button onclick="openProjectModal('${escapeHtml(p.name)}')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-indigo-300 hover:text-white text-xs font-semibold border border-slate-700 transition">
+            <button onclick="openProjectModal('${escapeHtml(p.name)}')" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-indigo-300 hover:text-slate-200 text-xs font-semibold border border-slate-700 transition">
               Ver
             </button>
           </div>
@@ -964,7 +1032,7 @@ function renderSpecsList(specs) {
         <div class="flex items-center justify-between gap-2 mb-1.5">
           <div class="flex items-center gap-2 flex-wrap">
             <code class="text-xs font-mono font-bold text-indigo-400 bg-indigo-950/60 px-2 py-0.5 rounded border border-indigo-500/20">${escapeHtml(s.spec_id)}</code>
-            <strong class="text-xs text-white">${escapeHtml(s.spec_name || s.summary || s.spec_id)}</strong>
+            <strong class="text-xs text-slate-200">${escapeHtml(s.spec_name || s.summary || s.spec_id)}</strong>
             ${s.weight ? `<span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">Peso ${s.weight}</span>` : ''}
             ${s.category ? `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-700">${escapeHtml(s.category)}</span>` : ''}
           </div>
@@ -1090,10 +1158,11 @@ function openDrawer(name, triggerEl) {
   const scrim = document.getElementById('ux-scrim');
   if (!drawer || !inner || !scrim) return;
 
-  const pend = allAlexandreActions.filter(a => a.project_name === name);
+  const pend = allAlexandreActions.filter(a => a.project_name === name && a.mark !== 'dismissed');
   const steps = (p.stepper || []).slice(-8).map(st => `<span class="ux-step ${st.status === 'done' ? 'done' : ''}" title="${escapeHtml(st.title || '')}">${escapeHtml(st.spec_id || st.id)}</span>`).join('');
   inner.innerHTML = `
     <div class="ux-d-actions">
+      <a class="ux-btn ux-primary" href="${pageHref(p.name)}" data-action="open-page">Abrir página</a>
       <button class="ux-btn ux-ghost" type="button" data-action="open-modal" data-project="${escapeHtml(p.name)}">Abrir painel completo</button>
       <button class="ux-d-close" type="button" id="ux-d-close">Fechar</button>
     </div>
@@ -1194,9 +1263,9 @@ function renderProjectsPipeline(projects) {
             return `
               <div class="p-3 rounded-xl border ${borderClass} transition cursor-pointer group shadow-sm" data-action="open-drawer" data-project="${escapeHtml(p.name)}" ondblclick="openProjectModal('${escapeHtml(p.name)}')">
                 <div class="flex items-start justify-between gap-2">
-                  <div class="font-bold text-xs text-white group-hover:text-indigo-300 transition truncate" title="${escapeHtml(p.name)}">
+                  <a class="font-bold text-xs text-slate-200 hover:text-indigo-300 transition truncate" title="Abrir página de ${escapeHtml(p.name)}" href="${pageHref(p.name)}" data-action="open-page">
                     ${escapeHtml(p.name)}
-                  </div>
+                  </a>
                   <span class="text-[10px] font-mono text-slate-500">${p.changes_30d || 0}c/30d</span>
                 </div>
 

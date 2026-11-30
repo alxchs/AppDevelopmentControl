@@ -14,20 +14,20 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 {
   "projeto": "AppDevelopmentControl",
   "versao_atual": "1.0.0 (package.json)",
-  "data_extracao": "2026-11-28",
+  "data_extracao": "2026-11-30",
   "fonte": "docs/production/production-control.json",
   "metricas": {
-    "total_specs": 12,
-    "total_pontos": 58,
+    "total_specs": 19,
+    "total_pontos": 95,
     "finalizadas": {
-      "quantidade": 7,
-      "pontos": 29,
-      "percentual": 50.0
+      "quantidade": 14,
+      "pontos": 66,
+      "percentual": 69.5
     },
     "em_andamento": {
       "quantidade": 5,
       "pontos": 29,
-      "percentual": 50.0
+      "percentual": 30.5
     },
     "fila": {
       "quantidade": 0,
@@ -55,17 +55,17 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 
 | Categoria | Quantidade | Pontos | % dos pontos |
 |:---|:---:|:---:|:---:|
-| ⚪ Finalizadas | 7 | 29 | 50% |
-| 🔴 Em Andamento | 5 | 29 | 50% |
+| ⚪ Finalizadas | 14 | 66 | 69.5% |
+| 🔴 Em Andamento | 5 | 29 | 30.5% |
 | 🟢 Fila | 0 | 0 | 0% |
 | 🟡 Dependendo de mim / Alexandre | 0 | 0 | 0% |
 | ⛔ Impedidas | 0 | 0 | 0% |
 | ➖ Inválidas / Descartadas | 0 | 0 | 0% |
-| **TOTAL** | **12** | **58** | **100%** |
+| **TOTAL** | **19** | **95** | **100%** |
 
 ## 3. Agrupamento Detalhado
 
-### ⚪ Finalizadas (7 specs · 29 pontos)
+### ⚪ Finalizadas (14 specs · 66 pontos)
 - **SPEC-0001** (Peso 3) — Setup inicial e painel executivo base (AppDevelopmentControl)
 - **SPEC-0002** (Peso 5) — Saude do portfolio, SDD Maturity Score e direcao executiva (SQLite WAL, scanner, servidor LAN)
 - **SPEC-0003** (Peso 5) — Deep Executive Intelligence: stacks, metadados de continuidade, commits recentes, tripla visualizacao
@@ -73,6 +73,13 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 - **SPEC-0005** (Peso 5) — Veracidade dos dados: binds SQL, falsos positivos de acoes do Alexandre, resiliencia documental
 - **SPEC-0006** (Peso 3) — Ingestao nativa de SPECS.md e pesos de dificuldade (Fibonacci) na dashboard
 - **SPEC-0012** (Peso 5) — Novo visual da dashboard: frase-resumo, Esperando voce, lista agrupada por situacao e gaveta de detalhe
+- **SPEC-0013** (Peso 8) — Pagina do projeto e leitor de specs (spec, plano e tarefas abertos no painel)
+- **SPEC-0014** (Peso 5) — Temas claros e escuros com troca na hora (6 temas, Oceano profundo padrao)
+- **SPEC-0015** (Peso 5) — Caixa de entrada Esperando voce com triagem e falso positivo
+- **SPEC-0016** (Peso 3) — Radar do portfolio (commits 30d x pontos pendentes)
+- **SPEC-0017** (Peso 8) — Calendario de atividade e linha do tempo das specs
+- **SPEC-0018** (Peso 5) — Mapa de dependencias entre specs
+- **SPEC-0019** (Peso 3) — Procurar tudo com Ctrl+K (projetos, specs, pendencias, commits, acoes)
 
 ### 🔴 Em Andamento (5 specs · 29 pontos)
 - **SPEC-0007** (Peso 8) — Dashboard consome docs/production v2: control.json, events.jsonl, baseline, reconstrucao SQLite, validacao de schema, metricas dos 11 e 12 do protocolo
@@ -109,4 +116,11 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 | **SPEC-0010** | Clareza real do portfolio, limpeza de codigo morto, snapshots, auto-scan e frontend 100% offline na LAN | 8 | 🔴 Em Andamento | AGY | — |
 | **SPEC-0011** | Versao de Backend e Frontend no cabecalho junto da hora de atualizacao e trava obrigatoria de versao/commit | 3 | 🔴 Em Andamento | AGY | — |
 | **SPEC-0012** | Novo visual da dashboard: frase-resumo, Esperando voce, lista agrupada por situacao e gaveta de detalhe | 5 | ⚪ Finalizada | AGY | — |
+| **SPEC-0013** | Pagina do projeto e leitor de specs (spec, plano e tarefas abertos no painel) | 8 | ⚪ Finalizada | Claude | — |
+| **SPEC-0014** | Temas claros e escuros com troca na hora (6 temas, Oceano profundo padrao) | 5 | ⚪ Finalizada | Claude | — |
+| **SPEC-0015** | Caixa de entrada Esperando voce com triagem e falso positivo | 5 | ⚪ Finalizada | Claude | — |
+| **SPEC-0016** | Radar do portfolio (commits 30d x pontos pendentes) | 3 | ⚪ Finalizada | Claude | — |
+| **SPEC-0017** | Calendario de atividade e linha do tempo das specs | 8 | ⚪ Finalizada | Claude | — |
+| **SPEC-0018** | Mapa de dependencias entre specs | 5 | ⚪ Finalizada | Claude | — |
+| **SPEC-0019** | Procurar tudo com Ctrl+K (projetos, specs, pendencias, commits, acoes) | 3 | ⚪ Finalizada | Claude | — |
 

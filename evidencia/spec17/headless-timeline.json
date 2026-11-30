@@ -1,0 +1,34 @@
+{
+ "tabs": "Specs 131 | Linha do tempo | Dependências | Esperando você",
+ "project": {
+  "weeks": 26,
+  "daysPerWeek": 7,
+  "filled": 26,
+  "sampleTitle": "2 commits em 29/11/2026",
+  "caption": "104 commits em 26 dias nas últimas 26 semanas\n      menos  mais",
+  "bars": 42,
+  "firstBars": [
+   "SPEC-0131 Um unico supervisor no servido | 28/11/2026 → 28/11/2026 · 0 dias",
+   "SPEC-0130 Login ver com dados inventados | 27/11/2026 → 28/11/2026 · 1 dia",
+   "SPEC-0098 Formularios reutilizaveis dos  | 26/11/2026 → 26/11/2026 · 0 dias"
+  ],
+  "amber": [
+   "desde 14/11/2026 · em validação há 15 dias"
+  ],
+  "undated": "89 specs sem datas registradas",
+  "drawMs": 10.2
+ },
+ "portfolio": {
+  "pressed": "true",
+  "caption": "1511 commits em 163 dias nas últimas 26 semanas\n      menos  mais",
+  "projects": 20,
+  "top3": [
+   "KyraFiles21 de 26 semanas · 355 commits",
+   "winmerge19 de 26 semanas · 353 commits",
+   "OneToOneSupport9 de 26 semanas · 398 commits"
+  ],
+  "drawMs": 61.2
+ },
+ "narrow": 400,
+ "logs": []
+}

@@ -8,20 +8,19 @@
     "status": "active",
     "migration_status": "migrated",
     "baseline_at": "2026-11-13T10:00:00-03:00",
-    "last_updated_at": "2026-11-28T22:40:00-03:00",
+    "last_updated_at": "2026-11-30T01:00:00-03:00",
     "last_updated_by": "Claude"
   },
   "summary": {
-    "spec_count": 12,
+    "spec_count": 19,
     "task_count": null,
     "status_counts": {
-      "completed": 6,
-      "in_validation": 5,
-      "in_progress": 1
+      "completed": 14,
+      "in_validation": 5
     },
-    "total_points": 58,
-    "completed_points_equivalent": 24,
-    "remaining_points": 34,
+    "total_points": 95,
+    "completed_points_equivalent": 66,
+    "remaining_points": 29,
     "original_estimate_hours": 42,
     "current_estimate_hours": 42,
     "actual_hours": null,
@@ -755,6 +754,401 @@
         "docs/specs/012-visual-refresh/tasks.md"
       ],
       "migration_status": "native_v2"
+    },
+    {
+      "id": "SPEC-0013",
+      "legacy_ids": [],
+      "title": "Pagina do projeto e leitor de specs (spec, plano e tarefas abertos no painel)",
+      "type": "feature",
+      "state": "completed",
+      "category": "finalizadas",
+      "priority": null,
+      "owner": "Claude",
+      "points": 8,
+      "points_confidence": "medium",
+      "points_justification": "Peso 8: Rota nova por projeto, rota segura de leitura de arquivos de spec no servidor, render de markdown local, abas e navegacao por teclado; maior porte da serie.",
+      "hours": {
+        "original": null,
+        "current": null,
+        "actual": null,
+        "remaining": null,
+        "actual_method": null,
+        "note": "horas nao estimadas"
+      },
+      "progress": {
+        "development": 100,
+        "test_validation": 100,
+        "integration": 100,
+        "documentation": 100,
+        "overall_rule": "media simples das 4 dimensoes"
+      },
+      "progress_note": "T1-T4 feitas pela Claude (29/11/2026): AC-1..AC-9 conferidos por npm test (test_project_page_spec13) e Chrome headless (tools/headless/spec13-page.mjs); integrada na main local pela autorizacao do Alexandre ('Integrar e seguir ate a 0019').",
+      "evidence": [
+        {
+          "kind": "doc",
+          "ref": "docs/specs/013-project-page-spec-reader/spec.md",
+          "note": "escopo escolhido pelo Alexandre em 29/11/2026"
+        },
+        {
+          "kind": "test",
+          "ref": "test/test_project_page_spec13.mjs",
+          "note": "grupos, leitura, ausencias, enderecos manipulados, links para fora, markdown"
+        },
+        {
+          "kind": "doc",
+          "ref": "evidencia/spec13/perf.md",
+          "note": "AC por AC no headless; abrir spec 18 ms; sem regressao na lista"
+        }
+      ],
+      "blockers": [],
+      "dependencies": [
+        "SPEC-0014"
+      ],
+      "source_files": [
+        "docs/specs/013-project-page-spec-reader/spec.md",
+        "docs/specs/013-project-page-spec-reader/plan.md",
+        "docs/specs/013-project-page-spec-reader/tasks.md"
+      ],
+      "migration_status": "native_v2"
+    },
+    {
+      "id": "SPEC-0014",
+      "legacy_ids": [],
+      "title": "Temas claros e escuros com troca na hora (6 temas, Oceano profundo padrao)",
+      "type": "feature",
+      "state": "completed",
+      "category": "finalizadas",
+      "priority": null,
+      "owner": "Claude",
+      "points": 5,
+      "points_confidence": "medium",
+      "points_justification": "Peso 5: So frontend: tokens por tema, Tailwind lendo tokens, seletor no cabecalho, teste de contraste; mexe em todas as telas.",
+      "hours": {
+        "original": null,
+        "current": null,
+        "actual": null,
+        "remaining": null,
+        "actual_method": null,
+        "note": "horas nao estimadas"
+      },
+      "progress": {
+        "development": 100,
+        "test_validation": 100,
+        "integration": 100,
+        "documentation": 100,
+        "overall_rule": "media simples das 4 dimensoes"
+      },
+      "progress_note": "SPEC-0014 concluida: AC-1..AC-8 conferidos (npm test + headless); Alexandre aprovou os temas ('Tema ok', 29/11/2026) e autorizou a integracao na main local.",
+      "evidence": [
+        {
+          "kind": "doc",
+          "ref": "docs/specs/014-themes/spec.md",
+          "note": "escopo escolhido pelo Alexandre em 29/11/2026"
+        },
+        {
+          "kind": "test",
+          "ref": "test/test_themes_spec14.mjs",
+          "note": "6 temas, contraste >= 4,5 (menor 4,72), sem vermelho, script antes do Tailwind, teclado"
+        },
+        {
+          "kind": "doc",
+          "ref": "evidencia/spec14/perf.md",
+          "note": "sem regressao; troca de tema 17 ms"
+        }
+      ],
+      "blockers": [],
+      "dependencies": [],
+      "source_files": [
+        "docs/specs/014-themes/spec.md",
+        "docs/specs/014-themes/plan.md",
+        "docs/specs/014-themes/tasks.md"
+      ],
+      "migration_status": "native_v2"
+    },
+    {
+      "id": "SPEC-0015",
+      "legacy_ids": [],
+      "title": "Caixa de entrada Esperando voce com triagem e falso positivo",
+      "type": "feature",
+      "state": "completed",
+      "category": "finalizadas",
+      "priority": null,
+      "owner": "Claude",
+      "points": 5,
+      "points_confidence": "medium",
+      "points_justification": "Peso 5: Backend (deteccao sem titulo-modelo, tabela de marcacoes) + tela de caixa de entrada.",
+      "hours": {
+        "original": null,
+        "current": null,
+        "actual": null,
+        "remaining": null,
+        "actual_method": null,
+        "note": "horas nao estimadas"
+      },
+      "progress": {
+        "development": 100,
+        "test_validation": 100,
+        "integration": 100,
+        "documentation": 100,
+        "overall_rule": "media simples das 4 dimensoes"
+      },
+      "progress_note": "T1-T3 feitas pela Claude (29/11/2026): AC-1..AC-8 por npm test (test_inbox_spec15) e Chrome headless (spec15-inbox.mjs); sincronizacao -1% vs main; integrada na main local pela autorizacao do Alexandre.",
+      "evidence": [
+        {
+          "kind": "doc",
+          "ref": "docs/specs/015-waiting-inbox-triage/spec.md",
+          "note": "escopo escolhido pelo Alexandre em 29/11/2026"
+        },
+        {
+          "kind": "test",
+          "ref": "test/test_inbox_spec15.mjs",
+          "note": "titulo-modelo, crases, worktree, primeira deteccao, marcacoes, texto alterado"
+        },
+        {
+          "kind": "doc",
+          "ref": "evidencia/spec15/perf.md",
+          "note": "20 -> 9 itens no banco real; PDFReader deixa de ser bloqueado; sem regressao"
+        }
+      ],
+      "blockers": [],
+      "dependencies": [
+        "SPEC-0014",
+        "SPEC-0013"
+      ],
+      "source_files": [
+        "docs/specs/015-waiting-inbox-triage/spec.md",
+        "docs/specs/015-waiting-inbox-triage/plan.md",
+        "docs/specs/015-waiting-inbox-triage/tasks.md"
+      ],
+      "migration_status": "native_v2"
+    },
+    {
+      "id": "SPEC-0016",
+      "legacy_ids": [],
+      "title": "Radar do portfolio (commits 30d x pontos pendentes)",
+      "type": "feature",
+      "state": "completed",
+      "category": "finalizadas",
+      "priority": null,
+      "owner": "Claude",
+      "points": 3,
+      "points_confidence": "medium",
+      "points_justification": "Peso 3: Grafico SVG proprio com dados ja existentes; ajuste na regra de bloqueado.",
+      "hours": {
+        "original": null,
+        "current": null,
+        "actual": null,
+        "remaining": null,
+        "actual_method": null,
+        "note": "horas nao estimadas"
+      },
+      "progress": {
+        "development": 100,
+        "test_validation": 100,
+        "integration": 100,
+        "documentation": 100,
+        "overall_rule": "media simples das 4 dimensoes"
+      },
+      "progress_note": "T1-T2 feitas pela Claude (29/11/2026): AC-1..AC-7 por npm test (test_radar_spec16) e Chrome headless (spec16-radar.mjs); desenho ~10 ms; integrada na main local pela autorizacao do Alexandre.",
+      "evidence": [
+        {
+          "kind": "doc",
+          "ref": "docs/specs/016-portfolio-radar/spec.md",
+          "note": "escopo escolhido pelo Alexandre em 29/11/2026"
+        },
+        {
+          "kind": "test",
+          "ref": "test/test_radar_spec16.mjs",
+          "note": "quadrantes, limites, escala, cores, posicoes identicas"
+        },
+        {
+          "kind": "doc",
+          "ref": "evidencia/spec16/perf.md",
+          "note": "AC por AC no headless; sem vermelho em 3 temas"
+        }
+      ],
+      "blockers": [],
+      "dependencies": [
+        "SPEC-0014",
+        "SPEC-0015"
+      ],
+      "source_files": [
+        "docs/specs/016-portfolio-radar/spec.md",
+        "docs/specs/016-portfolio-radar/plan.md",
+        "docs/specs/016-portfolio-radar/tasks.md"
+      ],
+      "migration_status": "native_v2"
+    },
+    {
+      "id": "SPEC-0017",
+      "legacy_ids": [],
+      "title": "Calendario de atividade e linha do tempo das specs",
+      "type": "feature",
+      "state": "completed",
+      "category": "finalizadas",
+      "priority": null,
+      "owner": "Claude",
+      "points": 8,
+      "points_confidence": "medium",
+      "points_justification": "Peso 8: Scanner passa a guardar commits por dia sem duplicar worktrees; linha do tempo a partir dos eventos; risco de desempenho na varredura.",
+      "hours": {
+        "original": null,
+        "current": null,
+        "actual": null,
+        "remaining": null,
+        "actual_method": null,
+        "note": "horas nao estimadas"
+      },
+      "progress": {
+        "development": 100,
+        "test_validation": 100,
+        "integration": 100,
+        "documentation": 100,
+        "overall_rule": "media simples das 4 dimensoes"
+      },
+      "progress_note": "T1-T3 feitas pela Claude (30/11/2026): AC-1..AC-6 por npm test (test_timeline_spec17) e Chrome headless (Vivere e portfolio); sincronizacao sem processo git novo; integrada na main local pela autorizacao do Alexandre.",
+      "evidence": [
+        {
+          "kind": "doc",
+          "ref": "docs/specs/017-activity-timeline/spec.md",
+          "note": "escopo escolhido pelo Alexandre em 29/11/2026"
+        },
+        {
+          "kind": "test",
+          "ref": "test/test_timeline_spec17.mjs",
+          "note": "fuso, hash repetido, worktree, stash, datas pelos eventos, sem datas"
+        },
+        {
+          "kind": "doc",
+          "ref": "evidencia/spec17/perf.md",
+          "note": "1a versao +12,2% reprovada; final sem custo"
+        }
+      ],
+      "blockers": [],
+      "dependencies": [
+        "SPEC-0014",
+        "SPEC-0013"
+      ],
+      "source_files": [
+        "docs/specs/017-activity-timeline/spec.md",
+        "docs/specs/017-activity-timeline/plan.md",
+        "docs/specs/017-activity-timeline/tasks.md"
+      ],
+      "migration_status": "native_v2"
+    },
+    {
+      "id": "SPEC-0018",
+      "legacy_ids": [],
+      "title": "Mapa de dependencias entre specs",
+      "type": "feature",
+      "state": "completed",
+      "category": "finalizadas",
+      "priority": null,
+      "owner": "Claude",
+      "points": 5,
+      "points_confidence": "medium",
+      "points_justification": "Peso 5: Layout de grafo em camadas sem biblioteca externa, ciclos e referencias quebradas.",
+      "hours": {
+        "original": null,
+        "current": null,
+        "actual": null,
+        "remaining": null,
+        "actual_method": null,
+        "note": "horas nao estimadas"
+      },
+      "progress": {
+        "development": 100,
+        "test_validation": 100,
+        "integration": 100,
+        "documentation": 100,
+        "overall_rule": "media simples das 4 dimensoes"
+      },
+      "progress_note": "T1-T3 feitas pela Claude (29/11/2026): AC-1..AC-7 por npm test (test_depmap_spec18) e Chrome headless (AgyPool, Vivere); integrada na main local pela autorizacao do Alexandre.",
+      "evidence": [
+        {
+          "kind": "doc",
+          "ref": "docs/specs/018-dependency-map/spec.md",
+          "note": "escopo escolhido pelo Alexandre em 29/11/2026"
+        },
+        {
+          "kind": "test",
+          "ref": "test/test_depmap_spec18.mjs",
+          "note": "resolucao por apelido, tipos, ciclos, destrava, colunas, 150 specs"
+        },
+        {
+          "kind": "doc",
+          "ref": "evidencia/spec18/perf.md",
+          "note": "AgyPool e Vivere no headless"
+        }
+      ],
+      "blockers": [],
+      "dependencies": [
+        "SPEC-0014",
+        "SPEC-0013"
+      ],
+      "source_files": [
+        "docs/specs/018-dependency-map/spec.md",
+        "docs/specs/018-dependency-map/plan.md",
+        "docs/specs/018-dependency-map/tasks.md"
+      ],
+      "migration_status": "native_v2"
+    },
+    {
+      "id": "SPEC-0019",
+      "legacy_ids": [],
+      "title": "Procurar tudo com Ctrl+K (projetos, specs, pendencias, commits, acoes)",
+      "type": "feature",
+      "state": "completed",
+      "category": "finalizadas",
+      "priority": null,
+      "owner": "Claude",
+      "points": 3,
+      "points_confidence": "medium",
+      "points_justification": "Peso 3: Reaproveita a busca aproximada existente; amplia o indice e cria a caixa de comandos.",
+      "hours": {
+        "original": null,
+        "current": null,
+        "actual": null,
+        "remaining": null,
+        "actual_method": null,
+        "note": "horas nao estimadas"
+      },
+      "progress": {
+        "development": 100,
+        "test_validation": 100,
+        "integration": 100,
+        "documentation": 100,
+        "overall_rule": "media simples das 4 dimensoes"
+      },
+      "progress_note": "T1-T3 feitas pela Claude (29/11/2026): AC-1..AC-7 por npm test (test_palette_spec19) e Chrome headless (spec19-palette.mjs); busca 3-8 ms no navegador; integrada na main local pela autorizacao do Alexandre.",
+      "evidence": [
+        {
+          "kind": "doc",
+          "ref": "docs/specs/019-command-palette/spec.md",
+          "note": "escopo escolhido pelo Alexandre em 29/11/2026"
+        },
+        {
+          "kind": "test",
+          "ref": "test/test_palette_spec19.mjs",
+          "note": "indice, grupos, destaque escapado, acento, erro de digitacao, NFR-001"
+        },
+        {
+          "kind": "doc",
+          "ref": "evidencia/spec19/perf.md",
+          "note": "AC por AC no headless"
+        }
+      ],
+      "blockers": [],
+      "dependencies": [
+        "SPEC-0014",
+        "SPEC-0013"
+      ],
+      "source_files": [
+        "docs/specs/019-command-palette/spec.md",
+        "docs/specs/019-command-palette/plan.md",
+        "docs/specs/019-command-palette/tasks.md"
+      ],
+      "migration_status": "native_v2"
     }
   ],
   "dependencies": [
@@ -762,6 +1156,61 @@
       "from": "SPEC-0008",
       "to": "SPEC-0007",
       "type": "validates"
+    },
+    {
+      "from": "SPEC-0013",
+      "to": "SPEC-0014",
+      "type": "depends_on"
+    },
+    {
+      "from": "SPEC-0015",
+      "to": "SPEC-0014",
+      "type": "depends_on"
+    },
+    {
+      "from": "SPEC-0015",
+      "to": "SPEC-0013",
+      "type": "depends_on"
+    },
+    {
+      "from": "SPEC-0016",
+      "to": "SPEC-0014",
+      "type": "depends_on"
+    },
+    {
+      "from": "SPEC-0016",
+      "to": "SPEC-0015",
+      "type": "depends_on"
+    },
+    {
+      "from": "SPEC-0017",
+      "to": "SPEC-0014",
+      "type": "depends_on"
+    },
+    {
+      "from": "SPEC-0017",
+      "to": "SPEC-0013",
+      "type": "depends_on"
+    },
+    {
+      "from": "SPEC-0018",
+      "to": "SPEC-0014",
+      "type": "depends_on"
+    },
+    {
+      "from": "SPEC-0018",
+      "to": "SPEC-0013",
+      "type": "depends_on"
+    },
+    {
+      "from": "SPEC-0019",
+      "to": "SPEC-0014",
+      "type": "depends_on"
+    },
+    {
+      "from": "SPEC-0019",
+      "to": "SPEC-0013",
+      "type": "depends_on"
     }
   ],
   "alerts": [
@@ -783,5 +1232,5 @@
   },
   "control_file": "docs/production/production-control.json",
   "events_file": "docs/production/production-events.jsonl",
-  "last_updated_note": "reconciliado 2026-11-19"
+  "last_updated_note": "2026-11-30: SPEC-0017 concluida: calendario de atividade e linha do tempo das specs (BE 1.6.0, FE 1.9.0); SPEC-0013 a 0019 todas na main local"
 }

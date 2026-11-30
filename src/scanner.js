@@ -1,6 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
+import { pendingDecisionAt, actionFingerprint } from './actions.js';
+import { countCommitDays } from './timeline.js';
 import { computeHealthStatus, computeSddMaturityScore } from './evaluator.js';
 import { readProductionControl, mapToLegacy, computeProductionMetrics } from './production.js';
 
@@ -233,6 +235,10 @@ export class ProjectScanner {
       // Extrair métricas Git a partir do projeto principal (evita duplicação!)
       const recentCommits = hasGit ? this.extractRecentCommits(projectPath, 5) : [];
       const gitMetrics = hasGit ? this.extractGitMetrics(projectPath, recentCommits) : this.extractFsMetrics(projectPath);
+      // SPEC-0017: commits por dia (fuso de Sao Paulo) das ultimas 26 semanas, tirados da mesma leitura do historico que ja
+      // calcula os commits em 30 dias (sem outro processo git). Um commit por hash; worktrees dividem o repositorio e
+      // entram quando integradas ao historico principal (FR-003, NFR-001).
+      const dailyCommits = gitMetrics.daily_commits || {};
 
       // Status da Árvore de Trabalho (Clean vs Dirty)
       const treeStatus = hasGit ? this.checkWorkingTreeStatus(projectPath) : { is_clean: true, uncommitted_count: 0 };
@@ -241,7 +247,18 @@ export class ProjectScanner {
       const allPathsToScan = [{ path: projectPath, label: 'Principal' }, ...worktrees.map(w => ({ path: w.path, label: w.name }))];
       const legacy = this.consolidateSpecsAndActions(allPathsToScan, name);
       let { specs, specsMetrics } = legacy;
-      const { alexandreActions } = legacy; // decisoes pendentes nao estao no control.json: sempre da leitura atual
+      // Decisoes pendentes nao estao no control.json: sempre da leitura atual. SPEC-0015: uma por impressao digital
+      // (mesmo texto em duas worktrees vira um item so) e "nao e pendencia" fica fora da contagem.
+      const alexandreActions = [];
+      const seenFp = new Set();
+      for (const a of legacy.alexandreActions) {
+        a.fingerprint = actionFingerprint(name, a);
+        if (seenFp.has(a.fingerprint)) continue;
+        seenFp.add(a.fingerprint);
+        alexandreActions.push(a);
+      }
+      const dismissedFp = this.db.getDismissedFingerprints(name);
+      const openActionsCount = alexandreActions.filter(a => !dismissedFp.has(a.fingerprint)).length;
 
       // Controle de producao v2 (SPEC-0007): principal primeiro, worktree so como fallback (D-006). Aceito
       // (valido ou valido com alertas) vence o SPECS.md (FR-012); rejeitado/ausente: caminho da spec 006 intacto.
@@ -306,7 +323,7 @@ export class ProjectScanner {
         done_points: donePoints,
         pending_points: pendingPoints,
         specs_summary_json: specsMetrics ? JSON.stringify(specsMetrics) : null,
-        alexandre_pending_count: alexandreActions.length,
+        alexandre_pending_count: openActionsCount,
         worktrees_count: enrichedWorktrees.length,
         prod_status: production.prod.status,
         prod_blocked_points: prodMetrics?.blockers?.blocked_points || 0,
@@ -331,6 +348,7 @@ export class ProjectScanner {
       this.db.saveAlexandreActions(name, alexandreActions);
       this.persistProduction(name, production, specsSource);
       this.db.saveRecentCommits(name, recentCommits);
+      this.db.saveDailyCommits(name, dailyCommits);
       this.db.updateFtsIndex(name, projectRecord.purpose, specs, alexandreActions, enrichedWorktrees);
 
       return {
@@ -815,11 +833,12 @@ export class ProjectScanner {
       }
 
       try {
-        const allTimestampsStr = this.safeGit(['log', '--format=%at'], projectPath);
+        const allTimestampsStr = this.safeGit(['log', '--format=%H%x1f%at'], projectPath);
 
         if (allTimestampsStr) {
+          metrics.daily_commits = countCommitDays(allTimestampsStr, Date.parse(this.nowIso()));
           const rawList = allTimestampsStr.split('\n')
-            .map(t => parseInt(t.trim(), 10))
+            .map(t => parseInt(t.trim().split('\x1f')[1], 10))
             .filter(t => !isNaN(t));
 
           metrics.changes_total = rawList.length;
@@ -910,12 +929,13 @@ export class ProjectScanner {
             const lines = dContent.split('\n');
             for (let i = 0; i < lines.length; i++) {
               const line = lines[i];
-              // Detecta PENDING DECISION ou deliberação explicitamente pendente
-              const isPendingDecision = /PENDING DECISION|Decisão pendente/i.test(line);
-              const isAwaitingAlexandre = /Aguardando Alexandre/i.test(line) && !/APROVAD[AO]|autorizad[ao]|concluíd[ao]|Decisão do Alexandre:/i.test(line);
+              // Detecta PENDING DECISION com conteudo real (SPEC-0015 FR-001: titulo-modelo vazio nao conta)
+              const pending = pendingDecisionAt(lines, i);
+              const isAwaitingAlexandre = !pending && /Aguardando Alexandre/i.test(line.replace(/`[^`]*`/g, '')) && !/APROVAD[AO]|autorizad[ao]|concluíd[ao]|Decisão do Alexandre:/i.test(line);
 
-              if (isPendingDecision || isAwaitingAlexandre) {
-                const snippet = lines.slice(Math.max(0, i - 1), Math.min(lines.length, i + 3)).join(' ').trim();
+              if (pending || isAwaitingAlexandre) {
+                const body = pending ? pending.body : lines.slice(i, Math.min(lines.length, i + 3)).map(l => l.trim()).filter(Boolean).join('\n');
+                const snippet = body.replace(/\s+/g, ' ').trim();
                 let title = line.replace(/[#*_]/g, '').trim();
                 // Tenta extrair o código da decisão (ex: D-26, D-27)
                 const decMatch = title.match(/(D-?\d+[^—\(]*(?:\([^)]+\))?)/i);
@@ -924,13 +944,15 @@ export class ProjectScanner {
                 } else if (title.length > 80) {
                   title = title.slice(0, 80) + '...';
                 }
-                const key = `${relDec}_${title.slice(0, 40)}`;
+                const key = `${relDec}_${title.slice(0, 40)}_${snippet.slice(0, 80)}`;
                 if (!seenActionKeys.has(key)) {
                   seenActionKeys.add(key);
                   actions.push({
                     file_path: relDec,
                     title,
                     snippet: snippet.slice(0, 200),
+                    body: body.slice(0, 1500),
+                    line: i + 1,
                     source_worktree: label !== 'Principal' ? label : null
                   });
                 }
@@ -948,7 +970,8 @@ export class ProjectScanner {
           try {
             const fContent = fs.readFileSync(filaPath, 'utf8');
             const lines = fContent.split('\n');
-            for (const line of lines) {
+            for (let li = 0; li < lines.length; li++) {
+              const line = lines[li];
               if (/\[BLOQUEADO\]/i.test(line) && /Alexandre/i.test(line)) {
                 const title = line.replace(/[#*_-]/g, '').replace(/\[BLOQUEADO\]/i, '').trim();
                 const key = `${relFila}_${title}`;
@@ -958,6 +981,8 @@ export class ProjectScanner {
                     file_path: relFila,
                     title: `Bloqueio: ${title}`,
                     snippet: line.trim().slice(0, 200),
+                    body: line.trim().slice(0, 1500),
+                    line: li + 1,
                     source_worktree: label !== 'Principal' ? label : null
                   });
                 }
@@ -1038,7 +1063,18 @@ export class ProjectScanner {
                 const hasExplicitPendingDecision = /PENDING DECISION/i.test(specContent) && !/\((D-\d+)/i.test(specContent);
                 const hasAguardandoAlexandre = /Aguardando Alexandre/i.test(specContent) && !/Estado:\s*\*\*APROVAD[AO]\*\*|aprovad[ao] pelo Alexandre|autorizado pelo Alexandre/i.test(specContent);
 
+                // SPEC-0015: so conta com trecho real (titulo-modelo vazio e mencao entre crases nao contam) e guarda a linha
+                let found = null;
                 if (hasExplicitPendingDecision || hasAguardandoAlexandre) {
+                  const specLines = specContent.split('\n');
+                  for (let si = 0; si < specLines.length && !found; si++) {
+                    if (hasExplicitPendingDecision) found = pendingDecisionAt(specLines, si);
+                    if (!found && hasAguardandoAlexandre && /Aguardando Alexandre/i.test(specLines[si].replace(/`[^`]*`/g, ''))) {
+                      found = { body: specLines.slice(si, si + 3).map(l => l.trim()).filter(Boolean).join('\n'), line: si + 1 };
+                    }
+                  }
+                }
+                if (found) {
                   const title = `Aprovação/Decisão Pendente em ${specFolder}`;
                   const key = `${specFolder}_${title}`;
                   if (!seenActionKeys.has(key)) {
@@ -1047,7 +1083,9 @@ export class ProjectScanner {
                       spec_id: specFolder,
                       file_path: `docs/specs/${specFolder}/spec.md`,
                       title,
-                      snippet: summary,
+                      snippet: found.body.replace(/\s+/g, ' ').slice(0, 200),
+                      body: found.body.slice(0, 1500),
+                      line: found.line,
                       source_worktree: label !== 'Principal' ? label : null
                     });
                   }
@@ -1071,7 +1109,8 @@ export class ProjectScanner {
                 }
 
                 const taskLines = tasksContent.split('\n');
-                for (const tl of taskLines) {
+                for (let tli = 0; tli < taskLines.length; tli++) {
+                  const tl = taskLines[tli];
                   if (/- \[[ ]\]/i.test(tl)) {
                     const taskName = tl.replace(/^- \[[ ]\]\s*/, '').replace(/[*_`]/g, '').trim();
                     if (taskName && pendingTasksList.length < 5) {
@@ -1087,6 +1126,8 @@ export class ProjectScanner {
                           file_path: `docs/specs/${specFolder}/tasks.md`,
                           title,
                           snippet: `Spec ${specFolder}: Tarefa pendente dependendo do Alexandre`,
+                          body: tl.trim().slice(0, 1500),
+                          line: tli + 1,
                           source_worktree: label !== 'Principal' ? label : null
                         });
                       }

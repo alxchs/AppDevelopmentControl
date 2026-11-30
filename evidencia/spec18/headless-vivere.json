@@ -1,0 +1,28 @@
+{
+ "api": "{\"nodes\":4,\"edges\":2,\"unresolved\":[],\"cycles\":[],\"unlock\":{\"id\":\"SPEC-0014\",\"count\":1,\"points\":5,\"decide\":false},\"loose\":127}",
+ "tabs": "Specs 131 | Dependências | Esperando você",
+ "ac1": {
+  "hash": "#/p/Vivere/t/deps",
+  "boxes": 4,
+  "arrows": 2,
+  "drawMs": 6.8,
+  "foot": "Entregar SPEC-0014 destrava 1 spec (5 pontos). | 127 specs sem dependência ficam fora do mapa.",
+  "toggle": false
+ },
+ "ac2": [
+  "open=rgb(36, 72, 106)",
+  "ux-flag-waiting=rgb(246, 195, 91)"
+ ],
+ "ac4": {
+  "target": "#/p/Vivere/s/SPEC-0014/spec",
+  "hash": "#/p/Vivere/s/SPEC-0014/spec",
+  "reader": "SPEC-0014"
+ },
+ "ac5": "Nenhuma dependência registrada no controle de produção deste projeto.",
+ "narrow": {
+  "page": 400,
+  "box": 522,
+  "boxClient": 362
+ },
+ "logs": []
+}

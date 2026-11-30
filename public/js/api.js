@@ -12,7 +12,7 @@ export const api = {
   getLanInfo: () => fetchJson('/api/lan-info').catch(() => null),
   getKpis: () => fetchJson('/api/kpis').catch(() => null),
   getProjects: () => fetchJson('/api/projects').catch(() => []),
-  getAlexandreActions: () => fetchJson('/api/alexandre-actions').catch(() => []),
+  getAlexandreActions: () => fetchJson('/api/alexandre-actions?all=1').catch(() => []),
   getSnapshots: (limit = 30) => fetchJson(`/api/snapshots?limit=${limit}`).catch(() => []),
   getStatus: () => fetchJson('/api/status').catch(() => null),
   getProject: (name) => fetchJson(`/api/projects/${encodeURIComponent(name)}`),

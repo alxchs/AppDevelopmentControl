@@ -1,0 +1,92 @@
+{
+ "ac1": {
+  "hash": "#/p/Vivere",
+  "homeHidden": true,
+  "title": "Vivere",
+  "drawerOpen": false,
+  "stats": [
+   "specs entregues: 110/129",
+   "pontos entregues · na fila: 324 · 111",
+   "commits em 30 dias: 104",
+   "specs em validação: 6"
+  ],
+  "meta": [
+   "c:\\desenv\\utils\\Vivere",
+   "Último commit: “feat(q88): etiquetas do cliente pelo atalho de cadastro (SPEC-01"
+  ]
+ },
+ "ac2": [
+  "Em validação 6",
+  "Em andamento 2",
+  "Na fila 9",
+  "Impedidas 2",
+  "Entregues 110",
+  "Canceladas 2"
+ ],
+ "ac8_focus": "SPEC-0043",
+ "ac8_enter": {
+  "hash": "#/p/Vivere/s/SPEC-0043/spec",
+  "focus": "ux-pp-reader-title",
+  "ms": 49
+ },
+ "nfr1_wallMs": 142,
+ "ac3": {
+  "id": "SPEC-0131",
+  "chip": "Entregue",
+  "facts": "EntregueDono: AGY2 pts",
+  "why": true,
+  "phases": [
+   "Desenvolvimento100%",
+   "Teste100%",
+   "Integração100%",
+   "Documentação100%"
+  ],
+  "headings": 4,
+  "tables": 0,
+  "lists": 2,
+  "ms": 14
+ },
+ "ac4_tasks": "4 de 4 tarefas feitas",
+ "ac4_plan": "Q74 · Plano",
+ "ac5": {
+  "noPlan": [
+   "SPEC-0009",
+   "Esta spec ainda não tem plano."
+  ],
+  "noFolder": [
+   "SPEC-0054",
+   "Arquivo da spec não encontrado em docs/specs. Os dados acima vêm do controle de produção.Registrado no controle: plano/tarefas/T-00.md (fora da pasta de specs; o painel só abre arquivos de docs/specs)"
+  ]
+ },
+ "ac6": {
+  "selected": "SPEC-0131",
+  "tab": "tasks",
+  "homeHidden": true
+ },
+ "ac8_esc1": {
+  "hash": "#/p/Vivere",
+  "focus": "SPEC-0131"
+ },
+ "ac8_esc2": {
+  "hash": "#/",
+  "homeVisible": true,
+  "focus": "Vivere"
+ },
+ "fr5_drawer": "Abrir página | Abrir painel completo | Fechar",
+ "fr5_from_drawer": {
+  "hash": "#/p/Vivere",
+  "drawerOpen": false
+ },
+ "ac9_list": {
+  "scrollW": 400,
+  "readerShown": false,
+  "listShown": true
+ },
+ "ac9_reader": {
+  "scrollW": 400,
+  "readerShown": true,
+  "listShown": false
+ },
+ "nfr1": "{\"n\":10,\"median\":\"17.9\",\"max\":\"26.8\",\"maxKb\":\"8.2\"}",
+ "logs": []
+}

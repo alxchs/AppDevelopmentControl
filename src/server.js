@@ -4,6 +4,10 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { getLanAddresses } from './lan.js';
 import { generateNotebookLmDoc } from './notebooklm.js';
+import { listProjectSpecs, readSpecDoc } from './spec-reader.js';
+import { actionHints } from './actions.js';
+import { buildDependencyGraph } from './dependencies.js';
+import { specDates } from './timeline.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -263,6 +267,63 @@ export function createServer(deps = {}) {
           : { name, source: summary.source, import: null, specs: [], issues: [], event_count: 0, metrics: null, baseline: null });
       }
 
+      // 4c. SPEC-0013: specs do projeto agrupadas e leitura de spec/plan/tasks (so dentro de docs/specs)
+      const specsListMatch = pathname.match(/^\/api\/projects\/([^/]+)\/specs$/);
+      const specDocMatch = pathname.match(/^\/api\/projects\/([^/]+)\/specs\/([^/]+)\/([^/]+)$/);
+      if ((specsListMatch || specDocMatch) && method === 'GET') {
+        let parts;
+        try {
+          parts = (specsListMatch || specDocMatch).slice(1).map(decodeURIComponent);
+        } catch (e) {
+          const err = new URIError('URI malformed');
+          err.statusCode = 400;
+          throw err;
+        }
+        if (specsListMatch) {
+          const list = listProjectSpecs(db, parts[0]);
+          if (!list) return sendJson(res, 404, { error: 'Projeto não encontrado' });
+          return sendJson(res, 200, list);
+        }
+        try {
+          return sendJson(res, 200, readSpecDoc(db, parts[0], parts[1], parts[2]));
+        } catch (e) {
+          return sendJson(res, e.statusCode || 500, { error: e.message });
+        }
+      }
+
+      // 4d. SPEC-0018: mapa de dependencias entre specs (so o que o controle de producao registra)
+      const depsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/dependencies$/);
+      if (depsMatch && method === 'GET') {
+        let name;
+        try {
+          name = decodeURIComponent(depsMatch[1]);
+        } catch (e) {
+          const err = new URIError('URI malformed');
+          err.statusCode = 400;
+          throw err;
+        }
+        const input = db.getDependencyInputs(name);
+        if (!input) return sendJson(res, 404, { error: 'Projeto não encontrado' });
+        return sendJson(res, 200, { name, ...buildDependencyGraph(input.specs, input.topDeps) });
+      }
+
+      // 4e. SPEC-0017: linha do tempo de um projeto (commits por dia e datas das specs)
+      const timelineMatch = pathname.match(/^\/api\/projects\/([^/]+)\/timeline$/);
+      if (timelineMatch && method === 'GET') {
+        let name;
+        try {
+          name = decodeURIComponent(timelineMatch[1]);
+        } catch (e) {
+          const err = new URIError('URI malformed');
+          err.statusCode = 400;
+          throw err;
+        }
+        const input = db.getTimelineInputs(name);
+        if (!input) return sendJson(res, 404, { error: 'Projeto não encontrado' });
+        const project = db.getProjectByName(name);
+        return sendJson(res, 200, { name, has_git: !!project.has_git, days: input.days, ...specDates(input.specs, input.events, Date.now()) });
+      }
+
       // 5. Update do Propósito de um projeto
       const purposeMatch = pathname.match(/^\/api\/projects\/([^/]+)\/purpose$/);
       if (purposeMatch && method === 'PUT') {
@@ -337,10 +398,45 @@ export function createServer(deps = {}) {
         return sendJson(res, 200, db.getSnapshots(limit));
       }
 
-      // 8. Lista de Ações do Alexandre
+      // 8. Lista de Ações do Alexandre (SPEC-0015: ?all=1 inclui "nao e pendencia"; dicas e dias parado)
       if (pathname === '/api/alexandre-actions' && method === 'GET') {
-        const actions = db.getAllAlexandreActions();
+        const includeDismissed = parsedUrl.searchParams.get('all') === '1';
+        const now = Date.now();
+        const actions = db.getAllAlexandreActions({ includeDismissed }).map(a => ({
+          ...a,
+          hints: actionHints(a.body || a.snippet),
+          days_waiting: a.detected_at ? Math.max(0, Math.floor((now - Date.parse(a.detected_at)) / 86400000)) : null
+        }));
         return sendJson(res, 200, actions);
+      }
+
+      // 8b. Marcar pendencia: { project, fingerprint, mark: 'seen' | 'dismissed' | null }
+      if (pathname === '/api/actions/mark' && method === 'POST') {
+        try {
+          const body = await parseJsonBody(req, 16 * 1024);
+          const { project, fingerprint, mark } = body || {};
+          if (typeof project !== 'string' || !project || typeof fingerprint !== 'string' || !/^[0-9a-f]{8,64}$/.test(fingerprint)) {
+            return sendJson(res, 400, { error: 'Campos project e fingerprint são obrigatórios' });
+          }
+          if (!(mark === null || mark === 'seen' || mark === 'dismissed')) {
+            return sendJson(res, 400, { error: "mark deve ser 'seen', 'dismissed' ou null" });
+          }
+          const updated = db.setActionMark(project, fingerprint, mark);
+          if (!updated) return sendJson(res, 404, { error: 'Pendência não encontrada' });
+          return sendJson(res, 200, { success: true, project, fingerprint, mark, open_count: updated.open_count });
+        } catch (e) {
+          return sendJson(res, e.statusCode || 400, { error: e.message });
+        }
+      }
+
+      // 8d. SPEC-0017: commits por dia de todos os projetos (calendario do portfolio)
+      if (pathname === '/api/timeline' && method === 'GET') {
+        return sendJson(res, 200, { rows: db.getDailyCommits() });
+      }
+
+      // 8c. SPEC-0019: indice local da busca Ctrl+K (sem IA, sem rede)
+      if (pathname === '/api/search-index' && method === 'GET') {
+        return sendJson(res, 200, db.getSearchIndex());
       }
 
       // 9. Busca FTS5 no SQLite (Complementar)

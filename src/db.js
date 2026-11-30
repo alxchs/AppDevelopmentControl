@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { actionFingerprint } from './actions.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -191,7 +192,81 @@ export class AppDb {
     `);
 
     this.migrateSchema();
+    this.migrateActionsV3();
     this.initProductionTables();
+  }
+
+  // SPEC-0015: linha, impressao digital e corpo de cada pendencia; marcacoes "visto"/"nao e pendencia".
+  // As marcacoes sao a unica coisa do banco que nao sai dos arquivos do projeto: ficam numa tabela propria.
+  migrateActionsV3() {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS action_marks (
+        project_name TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        mark TEXT NOT NULL CHECK (mark IN ('seen', 'dismissed')),
+        marked_at TEXT NOT NULL,
+        title TEXT,
+        file_path TEXT,
+        PRIMARY KEY (project_name, fingerprint)
+      );
+    `);
+    const version = this.db.prepare('PRAGMA user_version').get()?.user_version ?? 0;
+    if (version >= 3) return;
+    const existing = new Set(this.db.prepare('PRAGMA table_info(alexandre_actions)').all().map(c => c.name));
+    for (const [name, def] of [['line', 'INTEGER'], ['fingerprint', 'TEXT'], ['body', 'TEXT']]) {
+      if (!existing.has(name)) this.db.exec(`ALTER TABLE alexandre_actions ADD COLUMN ${name} ${def}`);
+    }
+    this.db.exec('PRAGMA user_version = 3');
+  }
+
+  // SPEC-0017: commits por dia de cada projeto (base derivada: reconstruida a cada sincronizacao).
+  saveDailyCommits(projectName, days) {
+    this.db.exec(`CREATE TABLE IF NOT EXISTS project_daily_commits (
+      project_name TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (project_name, day))`);
+    this.prepareCached('DELETE FROM project_daily_commits WHERE project_name = ?').run(projectName);
+    const ins = this.prepareCached('INSERT INTO project_daily_commits (project_name, day, count) VALUES (?, ?, ?)');
+    for (const [day, n] of Object.entries(days || {})) ins.run(projectName, day, n);
+  }
+
+  getDailyCommits(projectName = null) {
+    this.db.exec(`CREATE TABLE IF NOT EXISTS project_daily_commits (
+      project_name TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (project_name, day))`);
+    return projectName
+      ? this.prepareCached('SELECT day, count FROM project_daily_commits WHERE project_name = ? ORDER BY day').all(projectName)
+      : this.prepareCached('SELECT project_name, day, count FROM project_daily_commits ORDER BY day').all();
+  }
+
+  // Specs (controle v2; sem controle, as do scanner) e eventos de producao de um projeto, para a linha do tempo.
+  getTimelineInputs(projectName) {
+    if (!this.prepareCached('SELECT 1 FROM projects WHERE name = ?').get(projectName)) return null;
+    let specs = this.prepareCached('SELECT spec_id AS id, title, state, points FROM production_specs WHERE project_name = ? ORDER BY spec_id').all(projectName);
+    if (!specs.length) specs = this.prepareCached('SELECT spec_id AS id, spec_name AS title, status AS state, weight AS points FROM project_specs WHERE project_name = ? ORDER BY spec_id').all(projectName);
+    const events = this.prepareCached('SELECT entity_id, event_type, ts, raw_json FROM production_events WHERE project_name = ? ORDER BY ts').all(projectName)
+      .map(e => { let raw = null; try { raw = JSON.parse(e.raw_json); } catch (x) {} return { entity_id: e.entity_id, event_type: e.event_type, ts: e.ts, raw }; });
+    return { specs, events, days: this.getDailyCommits(projectName) };
+  }
+
+  getDismissedFingerprints(projectName) {
+    return new Set(this.prepareCached("SELECT fingerprint FROM action_marks WHERE project_name = ? AND mark = 'dismissed'").all(projectName).map(r => r.fingerprint));
+  }
+
+  // mark: 'seen' | 'dismissed' | null (desfazer). Devolve a pendencia atualizada ou null se nao existir.
+  setActionMark(projectName, fingerprint, mark) {
+    const action = this.prepareCached('SELECT * FROM alexandre_actions WHERE project_name = ? AND fingerprint = ?').get(projectName, fingerprint);
+    if (!action) return null;
+    if (mark) {
+      this.prepareCached(`INSERT INTO action_marks (project_name, fingerprint, mark, marked_at, title, file_path) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(project_name, fingerprint) DO UPDATE SET mark = excluded.mark, marked_at = excluded.marked_at`)
+        .run(projectName, fingerprint, mark, new Date().toISOString(), action.title, action.file_path);
+    } else {
+      this.prepareCached('DELETE FROM action_marks WHERE project_name = ? AND fingerprint = ?').run(projectName, fingerprint);
+    }
+    // FR-004: a contagem do projeto ignora "nao e pendencia" ja agora; a saude se recalcula na proxima sincronizacao.
+    const open = this.prepareCached(`SELECT COUNT(*) AS n FROM alexandre_actions a
+      LEFT JOIN action_marks m ON m.project_name = a.project_name AND m.fingerprint = a.fingerprint
+      WHERE a.project_name = ? AND (m.mark IS NULL OR m.mark <> 'dismissed')`).get(projectName)?.n ?? 0;
+    this.prepareCached('UPDATE projects SET alexandre_pending_count = ? WHERE name = ?').run(open, projectName);
+    return { ...action, mark: mark || null, open_count: open };
   }
 
   // Migracao versionada via PRAGMA user_version: evita rodar dezenas de ALTER TABLE a cada boot.
@@ -319,6 +394,9 @@ export class AppDb {
         message TEXT
       );
     `);
+    // SPEC-0018: lista "dependencies" de nivel do controle (from/to/type), para o mapa de dependencias.
+    const cols = new Set(this.db.prepare('PRAGMA table_info(production_imports)').all().map(c => c.name));
+    if (!cols.has('dependencies_json')) this.db.exec('ALTER TABLE production_imports ADD COLUMN dependencies_json TEXT');
   }
 
   purgeNonExistentProjects(existingNames) {
@@ -330,6 +408,7 @@ export class AppDb {
     this.db.prepare(`DELETE FROM project_worktrees WHERE project_name NOT IN (${placeholders})`).run(...existingNames);
     this.db.prepare(`DELETE FROM project_recent_commits WHERE project_name NOT IN (${placeholders})`).run(...existingNames);
     this.db.prepare(`DELETE FROM projects_fts WHERE project_name NOT IN (${placeholders})`).run(...existingNames);
+    try { this.db.prepare(`DELETE FROM project_daily_commits WHERE project_name NOT IN (${placeholders})`).run(...existingNames); } catch (e) { /* tabela da SPEC-0017 ainda nao criada */ }
     for (const tbl of ['production_imports', 'production_specs', 'production_events', 'production_issues']) {
       this.db.prepare(`DELETE FROM ${tbl} WHERE project_name NOT IN (${placeholders})`).run(...existingNames);
     }
@@ -588,10 +667,11 @@ export class AppDb {
       } else {
         wipe();
         const control = prod.control || {};
-        this.db.prepare(`INSERT INTO production_imports (project_name, project_id, source_kind, control_path, events_path, baseline_path, imported_at, declared_updated_at, status, last_good_at, issue_counts_json, metrics_json, baseline_json)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`)
+        this.db.prepare(`INSERT INTO production_imports (project_name, project_id, source_kind, control_path, events_path, baseline_path, imported_at, declared_updated_at, status, last_good_at, issue_counts_json, metrics_json, baseline_json, dependencies_json)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`)
           .run(projectName, control.project?.project_id ?? null, opts.sourceKind || 'production_v2', prod.files?.control ?? null, prod.files?.events ?? null, prod.files?.baseline ?? null,
-            now, prod.declared_updated_at ?? null, prod.status, JSON.stringify(counts), prod.metrics ? JSON.stringify(prod.metrics) : null, prod.baseline ? JSON.stringify(prod.baseline) : null);
+            now, prod.declared_updated_at ?? null, prod.status, JSON.stringify(counts), prod.metrics ? JSON.stringify(prod.metrics) : null, prod.baseline ? JSON.stringify(prod.baseline) : null,
+            JSON.stringify(Array.isArray(control.dependencies) ? control.dependencies : []));
         const insSpec = this.db.prepare(`INSERT INTO production_specs (project_name, spec_id, title, type, state, category, points, points_confidence, hours_original, hours_current, hours_actual, hours_remaining, evidence_count, progress_json, dependencies_json, blockers_json, raw_json)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
         const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -672,12 +752,20 @@ export class AppDb {
   }
 
   saveAlexandreActions(projectName, actions) {
+    // SPEC-0015 FR-002: a data em que o item foi visto pela primeira vez sobrevive a nova sincronizacao (mesma impressao digital).
+    const firstSeen = new Map(this.prepareCached('SELECT fingerprint, detected_at FROM alexandre_actions WHERE project_name = ? AND fingerprint IS NOT NULL')
+      .all(projectName).map(r => [r.fingerprint, r.detected_at]));
     this.prepareCached('DELETE FROM alexandre_actions WHERE project_name = ?').run(projectName);
     const stmt = this.prepareCached(`
-      INSERT INTO alexandre_actions (project_name, spec_id, file_path, title, snippet, source_worktree, detected_at)
-      VALUES (@project_name, @spec_id, @file_path, @title, @snippet, @source_worktree, @detected_at)
+      INSERT INTO alexandre_actions (project_name, spec_id, file_path, title, snippet, source_worktree, detected_at, line, fingerprint, body)
+      VALUES (@project_name, @spec_id, @file_path, @title, @snippet, @source_worktree, @detected_at, @line, @fingerprint, @body)
     `);
+    const now = new Date().toISOString();
+    const seen = new Set();
     for (const a of actions) {
+      const fingerprint = a.fingerprint || actionFingerprint(projectName, a);
+      if (seen.has(fingerprint)) continue;
+      seen.add(fingerprint);
       stmt.run({
         project_name: projectName,
         spec_id: a.spec_id || null,
@@ -685,7 +773,10 @@ export class AppDb {
         title: a.title,
         snippet: a.snippet || '',
         source_worktree: a.source_worktree || null,
-        detected_at: new Date().toISOString()
+        detected_at: firstSeen.get(fingerprint) || now,
+        line: Number.isInteger(a.line) ? a.line : null,
+        fingerprint,
+        body: a.body || a.snippet || ''
       });
     }
   }
@@ -810,13 +901,16 @@ export class AppDb {
     return project;
   }
 
-  getAllAlexandreActions() {
+  // SPEC-0015: por padrao sem os itens marcados "nao e pendencia" (FR-004); includeDismissed para a caixa de entrada.
+  getAllAlexandreActions({ includeDismissed = false } = {}) {
     return this.prepareCached(`
-      SELECT a.*, p.path as project_path
+      SELECT a.*, p.path as project_path, m.mark AS mark, m.marked_at AS marked_at
       FROM alexandre_actions a
       JOIN projects p ON a.project_name = p.name
+      LEFT JOIN action_marks m ON m.project_name = a.project_name AND m.fingerprint = a.fingerprint
+      WHERE ? = 1 OR m.mark IS NULL OR m.mark <> 'dismissed'
       ORDER BY a.project_name ASC, a.spec_id ASC
-    `).all();
+    `).all(includeDismissed ? 1 : 0);
   }
 
   getKpis() {
@@ -837,7 +931,7 @@ export class AppDb {
         SUM(pending_points) as pending_points
       FROM projects
     `).get() || {};
-    const alexandreTotal = this.prepareCached('SELECT COUNT(*) as count FROM alexandre_actions').get()?.count ?? 0;
+    const alexandreTotal = this.prepareCached("SELECT COUNT(*) as count FROM alexandre_actions a LEFT JOIN action_marks m ON m.project_name = a.project_name AND m.fingerprint = a.fingerprint WHERE m.mark IS NULL OR m.mark <> 'dismissed'").get()?.count ?? 0;
 
     return {
       totalProjects,
@@ -871,6 +965,39 @@ export class AppDb {
     } catch (e) {
       return [];
     }
+  }
+
+  // SPEC-0018: specs do controle (com apelidos e dependencias) e a lista "dependencies" de nivel do controle.
+  getDependencyInputs(projectName) {
+    if (!this.prepareCached('SELECT 1 FROM projects WHERE name = ?').get(projectName)) return null;
+    const parse = (v, d) => { try { return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
+    const specs = this.prepareCached('SELECT spec_id, title, state, category, points, dependencies_json, raw_json FROM production_specs WHERE project_name = ? ORDER BY spec_id').all(projectName)
+      .map(s => {
+        const raw = parse(s.raw_json, {});
+        return { id: s.spec_id, title: s.title, state: s.state, category: s.category, points: s.points, legacy_ids: Array.isArray(raw.legacy_ids) ? raw.legacy_ids : [], dependencies: parse(s.dependencies_json, []) };
+      });
+    const imp = this.prepareCached('SELECT dependencies_json FROM production_imports WHERE project_name = ?').get(projectName);
+    return { specs, topDeps: parse(imp && imp.dependencies_json, []) };
+  }
+
+  // SPEC-0019: indice local da busca Ctrl+K (projetos, titulos de specs, pendencias e commits), so do banco.
+  getSearchIndex() {
+    const projects = this.prepareCached('SELECT name, purpose, stack, health_status, current_phase FROM projects ORDER BY name').all();
+    const specs = new Map();
+    for (const s of this.prepareCached('SELECT project_name, spec_id, spec_name, summary, status FROM project_specs').all()) {
+      specs.set(`${s.project_name}\u0000${s.spec_id}`, { project: s.project_name, id: s.spec_id, title: s.spec_name || s.summary || s.spec_id, state: s.status });
+    }
+    for (const s of this.prepareCached('SELECT project_name, spec_id, title, state, raw_json FROM production_specs').all()) {
+      let legacy = [];
+      try { legacy = (JSON.parse(s.raw_json || '{}').legacy_ids || []).map(String); } catch (e) {}
+      specs.set(`${s.project_name}\u0000${s.spec_id}`, { project: s.project_name, id: s.spec_id, title: s.title || s.spec_id, state: s.state, alias: legacy.join(' ') });
+    }
+    const actions = this.getAllAlexandreActions().map(a => ({
+      project: a.project_name, fingerprint: a.fingerprint, title: a.title, text: (a.snippet || '').slice(0, 200), file: a.file_path, mark: a.mark || null
+    }));
+    const commits = this.prepareCached('SELECT project_name, hash, short_hash, message, date_iso FROM project_recent_commits ORDER BY date_iso DESC').all()
+      .map(c => ({ project: c.project_name, hash: c.short_hash || String(c.hash).slice(0, 7), message: c.message, date: c.date_iso }));
+    return { projects, specs: Array.from(specs.values()), actions, commits };
   }
 
   getMonitoredPaths() {

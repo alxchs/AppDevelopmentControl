@@ -1,0 +1,76 @@
+{
+ "ac1": {
+  "open": true,
+  "focusIsInput": true,
+  "emptyShowsActions": "Ações"
+ },
+ "ac2": {
+  "groups": [
+   "Specs 8",
+   "Projetos 2",
+   "Commits 1"
+  ],
+  "first": [
+   "Historico e <mark>relat</mark>orio",
+   "Fase 09: <mark>Relat</mark>orio PDF da sessao",
+   "S4: Auditoria reprova <mark>relat</mark>orio que aprova com prova de falha"
+  ],
+  "ms": 53.1
+ },
+ "ac4_sem_acento": {
+  "groups": [
+   "Specs 8",
+   "Projetos 2"
+  ],
+  "first": [
+   "Historico e <mark>relatorio</mark>",
+   "Fase 09: <mark>Relatorio</mark> PDF da sessao",
+   "S4: Auditoria reprova <mark>relatorio</mark> que aprova com prova de falha"
+  ],
+  "ms": 7.1
+ },
+ "ac4_vivre": {
+  "groups": [
+   "Specs 8",
+   "Projetos 1",
+   "Pendências 3",
+   "Commits 6"
+  ],
+  "first": [
+   "Ajuda do <mark>Vive</mark>re (interna e externa)",
+   "Prova independente da Q38 e do Subir <mark>Vive</mark>re",
+   "Comando de um clique \"Subir <mark>Vive</mark>re\""
+  ],
+  "ms": 9.9
+ },
+ "ac5_active": "Relatorios: tudo cabe na area visivel, sem rolar a pagina",
+ "ac3": {
+  "hash": "#/p/Vivere/s/SPEC-0126/spec",
+  "closed": true,
+  "reader": "Relatorios: tudo cabe na area visivel, sem rolar a pagina"
+ },
+ "ac5_esc": {
+  "closed": true,
+  "focus": "ux-pp-title",
+  "stillOnPage": "#/p/Vivere/s/SPEC-0126/spec"
+ },
+ "action_theme": "linen",
+ "empty": "Nada encontrado para “zzzqqq”. Se for algo novo, use Sincronizar e procure de novo.",
+ "nfr1_ms": [
+  4,
+  3.5,
+  3.8,
+  6.1,
+  3.1,
+  2.8
+ ],
+ "index": "{\"projects\":32,\"specs\":461,\"actions\":9,\"commits\":90}",
+ "ac7": {
+  "visible": true,
+  "w": 400,
+  "h": 860,
+  "btnShown": true,
+  "scrollW": 400
+ },
+ "logs": []
+}

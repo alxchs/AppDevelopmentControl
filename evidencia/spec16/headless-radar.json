@@ -1,0 +1,76 @@
+{
+ "ac1": {
+  "ms": 9.5,
+  "bubbles": 20,
+  "labels": [
+   "KyraFiles",
+   "AgyPool",
+   "AppDevelopmentControl-spec-004-filtros-facetados",
+   "DevToolchain",
+   "FolderOrganAIzer",
+   "OneToOneSupport",
+   "PDFReader",
+   "SmartDockGroups",
+   "winmerge"
+  ],
+  "quadrants": [
+   "Pesado e parado",
+   "Em tração",
+   "Quieto",
+   "Terminando"
+  ],
+  "legend": "espera vocêimpedidoem traçãoem incubaçãoestávelpausado Bolha maior = mais itens esperando você. Limites: 10 commits e 40 pontos. 12 projetos quietos fora do radar.",
+  "pressed": "true",
+  "listHidden": true
+ },
+ "ac2_hover": {
+  "hidden": false,
+  "text": "Vivere | 104 commits em 30 dias | 114 pontos pendentes | 3 esperando você | Em tração · espera você"
+ },
+ "ac5": {
+  "allInside": true,
+  "samePosition": []
+ },
+ "ac7": {
+  "rows": 20,
+  "bubbles": 20,
+  "desc": true,
+  "ariaLabel": "KyraFiles: 16 commits em 30 dias, 237 pontos pendentes, 6 esperando você"
+ },
+ "ac3": "#/p/Vivere | Vivere",
+ "ac4_linen": {
+  "fills": [
+   "rgb(133, 84, 0)",
+   "rgb(111, 67, 184)",
+   "rgb(63, 59, 51)",
+   "rgb(136, 129, 116)",
+   "rgb(47, 98, 201)",
+   "rgb(24, 122, 85)"
+  ],
+  "red": []
+ },
+ "ac4_fog": {
+  "fills": [
+   "rgb(143, 90, 0)",
+   "rgb(116, 68, 196)",
+   "rgb(54, 65, 83)",
+   "rgb(128, 138, 156)",
+   "rgb(79, 86, 214)",
+   "rgb(11, 138, 99)"
+  ],
+  "red": []
+ },
+ "ac4_midnight": {
+  "fills": [
+   "rgb(245, 181, 68)",
+   "rgb(179, 146, 255)",
+   "rgb(184, 191, 209)",
+   "rgb(100, 109, 133)",
+   "rgb(124, 131, 255)",
+   "rgb(52, 211, 153)"
+  ],
+  "red": []
+ },
+ "narrow": 400,
+ "logs": []
+}

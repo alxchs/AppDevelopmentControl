@@ -45,3 +45,7 @@
 ## Limitações Conhecidas
 - **Testes E2E com navegador headless (Playwright)**: `NOT TESTED` (o projeto possui cobertura completa de lógica, endpoints REST, scanner, SQLite e renderização via testes unitários/integração).
 - **Acesso externo fora da LAN**: Fora de escopo propositalmente por segurança (o serviço é estritamente local/LAN).
+
+## DISCOVERY (29/11/2026, Claude)
+- `tools/gen-specs-md.mjs` gera `SPECS.md` com o emoji vermelho para "Em Andamento" (METODO §28 proíbe vermelho). Trocar por outro marcador numa entrega que mexa no gerador.
+- `test/temp-close-*.db` continua sobrando a cada `npm test` (19 arquivos em 29/11/2026), apesar da lição em `INSTRUCTIONS_OPERARY.md` → Testes. Achar o teste que ainda gera o nome duas vezes ou grava em `test/`.

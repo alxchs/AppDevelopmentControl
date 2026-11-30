@@ -5,43 +5,40 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AppDevelopmentControl — Executive Projects Dashboard</title>
   <!-- Dependencias locais 100% offline na LAN -->
+  <script>
+    // SPEC-0014: aplica o tema salvo antes da primeira pintura (padrao: ocean). Ids iguais aos de js/theme.js.
+    (function () {
+      var ids = ['ocean', 'midnight', 'graphite', 'fog', 'ice', 'linen'], t = 'ocean';
+      try { var s = localStorage.getItem('adc-theme'); if (ids.indexOf(s) >= 0) t = s; } catch (e) {}
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
   <script src="vendor/tailwindcss.min.js"></script>
   <script>
+    // SPEC-0014: cada tom le o token do tema ativo (data-theme no <html>), com suporte a /opacidade
+    const ux = (role) => 'rgb(var(--ux-' + role + '-rgb) / <alpha-value>)';
+    const same = (role, shades) => Object.fromEntries(shades.map((s) => [s, ux(role)]));
     tailwind.config = {
       darkMode: 'class',
       theme: {
         extend: {
           colors: {
             slate: {
-              850: '#151f32',
-              900: '#0f172a',
-              950: '#090d16'
+              100: ux('text'), 200: ux('text'), 300: ux('text-3'), 400: ux('muted'),
+              500: ux('muted-2'), 600: ux('muted-2'), 700: ux('line-strong'), 800: ux('line'),
+              850: ux('surface-2'), 900: ux('surface'), 950: ux('bg')
             },
-            navy: {
-              800: '#1e293b',
-              900: '#0f172a',
-              950: '#0a0f1d'
-            },
-            emerald: {
-              400: '#34d399',
-              500: '#10b981',
-              600: '#059669'
-            },
-            amber: {
-              400: '#fbbf24',
-              500: '#f59e0b',
-              600: '#d97706'
-            },
+            navy: { 800: ux('surface-2'), 900: ux('surface'), 950: ux('surface') },
             indigo: {
-              500: '#6366f1',
-              600: '#4f46e5',
-              700: '#4338ca'
+              ...same('accent-text', [200, 300, 400]),
+              ...same('accent', [500, 600, 700]),
+              950: ux('accent-weak')
             },
-            cyan: {
-              400: '#22d3ee',
-              500: '#06b6d4',
-              600: '#0891b2'
-            }
+            emerald: same('done', [200, 300, 400, 500, 600]),
+            amber: same('attention', [200, 300, 400, 500, 600]),
+            cyan: same('info', [300, 400, 500, 600]),
+            sky: same('info', [300, 400, 500, 600]),
+            'on-accent': ux('on-accent')
           }
         }
       }
@@ -51,7 +48,7 @@
   <script src="vendor/lucide.min.js"></script>
   <link rel="stylesheet" href="styles.css">
 </head>
-<body class="ux-body min-h-screen flex flex-col antialiased selection:bg-indigo-600 selection:text-white">
+<body class="ux-body min-h-screen flex flex-col antialiased selection:bg-indigo-600 selection:text-on-accent">
 
   <!-- Cabeçalho -->
   <header class="ux-top">
@@ -68,6 +65,15 @@
         </button>
       </div>
       <div class="ux-top-actions">
+        <button id="btn-search" type="button" class="ux-btn ux-theme-btn ux-k-btn" title="Procurar tudo (Ctrl+K)" aria-label="Procurar tudo (Ctrl+K)">
+          <i data-lucide="search" class="ux-theme-icon" aria-hidden="true"></i><span class="ux-theme-label">Procurar</span><kbd class="ux-k-kbd">Ctrl K</kbd>
+        </button>
+        <div class="ux-theme">
+          <button id="theme-button" type="button" class="ux-btn ux-theme-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="theme-menu" title="Trocar tema">
+            <i data-lucide="palette" class="ux-theme-icon" aria-hidden="true"></i><span class="ux-theme-label">Tema</span>
+          </button>
+          <div id="theme-menu" class="ux-theme-menu" role="menu" aria-label="Tema" hidden></div>
+        </div>
         <button id="btn-export-notebooklm" type="button" class="ux-btn ux-ghost">Briefing</button>
         <button id="btn-add-project" type="button" class="ux-btn ux-ghost">Novo projeto</button>
         <button id="btn-rescan" type="button" class="ux-btn ux-primary">Sincronizar</button>
@@ -76,7 +82,7 @@
   </header>
 
   <!-- Main Container -->
-  <main class="ux-page flex-1">
+  <main class="ux-page flex-1" id="ux-home">
 
     <!-- Hero -->
     <section id="ux-hero" class="ux-hero" aria-labelledby="ux-hero-title">
@@ -126,6 +132,8 @@
             <button id="btn-view-list" type="button" class="ux-view-btn" aria-pressed="true">Lista</button>
             <button id="btn-view-pipeline" type="button" class="ux-view-btn" aria-pressed="false">Pipeline</button>
             <button id="btn-view-table" type="button" class="ux-view-btn" aria-pressed="false">Tabela</button>
+            <button id="btn-view-radar" type="button" class="ux-view-btn" aria-pressed="false">Radar</button>
+            <button id="btn-view-timeline" type="button" class="ux-view-btn" aria-pressed="false">Linha do tempo</button>
           </div>
 
           <select id="sort-select" class="ux-sort" aria-label="Ordenar projetos">
@@ -171,6 +179,12 @@
     </section>
 
     <!-- Projects Pipeline View (Funil / Estágios do Portfólio) -->
+    <!-- SPEC-0016: radar do portfolio -->
+    <section class="hidden" id="projects-radar-container" aria-label="Radar do portfólio"></section>
+
+    <!-- SPEC-0017: linha do tempo do portfolio -->
+    <section class="hidden" id="projects-timeline-container" aria-label="Linha do tempo do portfólio"></section>
+
     <section class="hidden space-y-4" id="projects-pipeline-container">
       <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4 overflow-x-auto pb-4" id="pipeline-columns-grid">
         <!-- 5 Colunas de Pipeline renderizadas dinamicamente -->
@@ -178,6 +192,12 @@
     </section>
 
   </main>
+
+  <!-- SPEC-0013: pagina do projeto e leitor de specs (#/p/<projeto>) -->
+  <main class="ux-page ux-pp ux-view-page flex-1" id="ux-project-page" hidden></main>
+
+  <!-- SPEC-0015: caixa de entrada "Esperando voce" (#/inbox) -->
+  <main class="ux-page ux-pp ux-view-page flex-1" id="ux-inbox-page" hidden></main>
 
   <!-- Modal: Painel Completo do Projeto (4 Abas) -->
   <div id="modal-project" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
@@ -187,13 +207,13 @@
       <div class="p-5 border-b border-slate-800 flex items-center justify-between bg-slate-850">
         <div>
           <div class="flex items-center gap-2 flex-wrap">
-            <h3 id="modal-title" class="text-xl font-bold text-white">-</h3>
+            <h3 id="modal-title" class="text-xl font-bold text-slate-200">-</h3>
             <span id="modal-stack-badge" class="px-2.5 py-0.5 rounded-md text-xs font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">-</span>
             <span id="modal-tree-badge" class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-800 text-slate-300">-</span>
           </div>
           <p id="modal-path" class="text-xs font-mono text-slate-400 mt-1">-</p>
         </div>
-        <button id="modal-close" class="text-slate-400 hover:text-white p-2">
+        <button id="modal-close" class="text-slate-400 hover:text-slate-200 p-2">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
@@ -231,7 +251,7 @@
             </div>
             <textarea id="modal-purpose-input" rows="2" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-slate-200 text-sm focus:outline-none focus:border-indigo-500"></textarea>
             <div class="flex justify-end mt-2">
-              <button id="modal-save-purpose" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition">Salvar Propósito</button>
+              <button id="modal-save-purpose" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-on-accent transition">Salvar Propósito</button>
             </div>
           </div>
 
@@ -375,11 +395,11 @@
   <div id="modal-add-project" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
       <div class="p-5 border-b border-slate-800 flex items-center justify-between bg-slate-850">
-        <h3 class="text-base font-bold text-white flex items-center gap-2">
+        <h3 class="text-base font-bold text-slate-200 flex items-center gap-2">
           <i data-lucide="folder-plus" class="w-5 h-5 text-indigo-400"></i>
           <span>Adicionar Novo Projeto / Monitorar Pasta</span>
         </h3>
-        <button id="modal-add-close" class="text-slate-400 hover:text-white p-2">
+        <button id="modal-add-close" class="text-slate-400 hover:text-slate-200 p-2">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
@@ -402,8 +422,8 @@
         <div id="add-project-error" class="hidden text-xs text-amber-400 bg-amber-500/10 border border-amber-500/20 p-2.5 rounded-lg"></div>
 
         <div class="flex justify-end gap-2 pt-2">
-          <button id="btn-cancel-add" class="px-4 py-2 rounded-lg text-xs font-medium text-slate-400 hover:text-white">Cancelar</button>
-          <button id="btn-submit-add" class="px-4 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition flex items-center gap-2">
+          <button id="btn-cancel-add" class="px-4 py-2 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200">Cancelar</button>
+          <button id="btn-submit-add" class="px-4 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-on-accent transition flex items-center gap-2">
             <span>Catalogar Projeto</span>
           </button>
         </div>

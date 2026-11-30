@@ -1,0 +1,28 @@
+{
+ "api": "{\"nodes\":6,\"edges\":6,\"unresolved\":[],\"cycles\":[],\"unlock\":{\"id\":\"SPEC-0007\",\"count\":3,\"points\":18,\"decide\":true},\"loose\":4}",
+ "tabs": "Specs 10 | Dependências | Esperando você",
+ "ac1": {
+  "hash": "#/p/AgyPool/t/deps",
+  "boxes": 6,
+  "arrows": 6,
+  "drawMs": 8.6,
+  "foot": "Decidir SPEC-0007 destrava 3 specs (18 pontos). | 4 specs sem dependência ficam fora do mapa.",
+  "toggle": false
+ },
+ "ac2": [
+  "ux-flag-waiting=rgb(246, 195, 91)",
+  "impeded=rgb(192, 139, 255)"
+ ],
+ "ac4": {
+  "target": "#/p/AgyPool/s/SPEC-0007/spec",
+  "hash": "#/p/AgyPool/s/SPEC-0007/spec",
+  "reader": "SPEC-0007"
+ },
+ "ac5": "Nenhuma dependência registrada no controle de produção deste projeto.",
+ "narrow": {
+  "page": 400,
+  "box": 1082,
+  "boxClient": 362
+ },
+ "logs": []
+}

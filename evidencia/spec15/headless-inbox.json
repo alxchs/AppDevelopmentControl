@@ -1,0 +1,69 @@
+{
+ "home": {
+  "hero": "9 itens esperam sua decisão em 2 projetos. 3 projetos andaram nesta semana.",
+  "count": "9 itens · Abrir caixa de entrada",
+  "items": [
+   "KyraFiles",
+   "Vivere"
+  ]
+ },
+ "ac1_templates": 0,
+ "api": "{\"total\":9,\"byProject\":[[\"KyraFiles\",6],[\"Vivere\",3]]}",
+ "ac3": {
+  "hash": "#/inbox",
+  "items": 9,
+  "facts": [
+   "O que você precisa fazer: T2 — OperationQueue (FR-002; AC-2, AC-3). Serviço puro: chav",
+   "Dono: Alexandre",
+   "Parado há: 0 dias"
+  ],
+  "where": "KyraFiles · docs/specs/F036-copy-queue/tasks.md:7",
+  "snippet": "- [ ] **T2 — `OperationQueue` (FR-002; AC-2, AC-3).** Serviço puro: chave por volume/servidor de destino, semáforo de **",
+  "focus": "ux-ib-item selected"
+ },
+ "ac7_jk": {
+  "selected": "62b582fcbe797d0fc95b",
+  "index": 1,
+  "hash": "#/inbox/62b582fcbe797d0fc95b",
+  "focusIsItem": true
+ },
+ "ac7_enter_focus": "ux-pp-reader-title",
+ "ac4_after_n": {
+  "open": 8,
+  "marked": 1,
+  "stillListed": false,
+  "focusIsItem": true
+ },
+ "ac4_after_sync": {
+  "target": {
+   "fp": "62b582fcbe797d0fc95b",
+   "project": "KyraFiles"
+  },
+  "before": {
+   "open": 9,
+   "kpi": 9
+  },
+  "open": 8,
+  "listed": false,
+  "kpi": 8
+ },
+ "ac5": {
+  "backInOpen": true,
+  "open": 9
+ },
+ "seen": {
+  "open": 9,
+  "last": true,
+  "tag": "visto"
+ },
+ "ac8": {
+  "tab": "Esperando você",
+  "items": 6,
+  "projectsShown": [
+   "KyraFiles"
+  ]
+ },
+ "esc": "#/ home=true",
+ "narrow": 400,
+ "logs": []
+}
