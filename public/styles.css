@@ -664,3 +664,75 @@ body.ux-k-open { overflow: hidden; }
   .ux-tl-projects li { grid-template-columns: 1fr; gap: 4px; }
   .ux-tl-undated ul { columns: 1; }
 }
+
+/* Ligações entre projetos SPEC-0020 */
+.ux-lk-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.ux-lk-head-left { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.ux-lk-head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ux-lk-title { font-size: 20px; font-weight: 700; color: var(--ux-text); margin: 0; }
+.ux-lk-banner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; font-size: 14px; border: 1px solid var(--ux-line); background: var(--ux-surface-2); color: var(--ux-text); }
+.ux-lk-banner.ux-flag-waiting { border-color: var(--ux-attention); color: var(--ux-text); }
+.ux-lk-banner-danger { border-color: var(--ux-danger); color: var(--ux-danger); }
+.ux-lk-alert-danger { color: var(--ux-danger); font-weight: 600; }
+.ux-lk-empty { border: 1px solid var(--ux-line); background: var(--ux-surface); border-radius: 12px; padding: 24px; max-width: 640px; }
+.ux-lk-empty h2 { margin: 0 0 8px; font-size: 18px; color: var(--ux-text); }
+.ux-lk-empty p { margin: 0 0 10px; color: var(--ux-text-2); font-size: 14px; line-height: 1.5; }
+.ux-lk-empty-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.ux-lk-leg { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px; font-size: 12px; color: var(--ux-text-2); }
+.ux-lk-leg-line { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--ux-muted-2); }
+.ux-lk-leg-line.hard { border-top-width: 3px; border-top-color: var(--ux-accent); }
+.ux-lk-leg-line.soft { border-top-width: 1.4px; }
+.ux-lk-leg-line.derived { border-top-style: dashed; }
+.ux-lk-leg-line.related { border-top-style: dotted; }
+.ux-lk-leg-line.ux-flag-draft { border-top-style: dashed; border-top-color: var(--ux-attention); }
+.ux-lk-edge { fill: none; stroke: var(--ux-muted-2); stroke-width: 1.5; }
+.ux-lk-edge.strength-hard { stroke: var(--ux-accent); stroke-width: 2.6; }
+.ux-lk-edge.strength-soft { stroke-width: 1.2; }
+.ux-lk-edge.kind-derived_from { stroke-dasharray: 6 4; }
+.ux-lk-edge.kind-part_of { stroke: var(--ux-info); stroke-dasharray: 8 3; }
+.ux-lk-edge.kind-related { stroke-dasharray: 2 3; }
+.ux-lk-edge.ux-flag-draft { stroke: var(--ux-attention); stroke-dasharray: 5 4; }
+.ux-lk-edge.cycle { stroke: var(--ux-danger); stroke-dasharray: 5 4; }
+.ux-lk-box { fill: var(--ux-surface); stroke: var(--ux-line-strong); stroke-width: 1.5; }
+.ux-lk-box.ux-flag-draft { stroke: var(--ux-attention); stroke-dasharray: 5 3; }
+.ux-lk-box.missing { stroke: var(--ux-danger); stroke-dasharray: 3 3; fill: var(--ux-bg); }
+.ux-lk-name { fill: var(--ux-text); font-size: 13px; font-weight: 600; }
+.ux-lk-sub { fill: var(--ux-muted); font-size: 11px; }
+.ux-lk-node { cursor: pointer; }
+.ux-lk-node:hover .ux-lk-box, .ux-lk-node:focus .ux-lk-box { fill: var(--ux-accent-weak); }
+.ux-lk-node:focus { outline: none; }
+.ux-lk-node:focus .ux-lk-box { stroke: var(--ux-accent); stroke-width: 2.5; }
+.ux-lk-list-wrap { margin-top: 20px; }
+.ux-lk-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.ux-lk-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--ux-line); }
+.ux-lk-row-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+.ux-lk-proj-link { color: var(--ux-accent-text); font-weight: 600; text-decoration: none; }
+.ux-lk-proj-link:hover { text-decoration: underline; }
+.ux-lk-kind-tag { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--ux-surface-2); color: var(--ux-text-2); border: 1px solid var(--ux-line); }
+.ux-lk-badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--ux-line); }
+.ux-lk-badge.state-in_project { border-color: var(--ux-done); color: var(--ux-done); }
+.ux-lk-badge.ux-flag-waiting { border-color: var(--ux-attention); color: var(--ux-attention); }
+.ux-lk-badge.state-draft { border-color: var(--ux-info); color: var(--ux-info); }
+.ux-lk-badge.state-missing_in_project, .ux-lk-badge.state-target_missing { border-color: var(--ux-danger); color: var(--ux-danger); }
+.ux-lk-tab-head { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.ux-lk-group { margin-top: 14px; }
+.ux-lk-group h3 { font-size: 14px; font-weight: 600; color: var(--ux-text); margin: 0 0 4px; }
+.ux-lk-manual { max-width: 780px; }
+
+/* Assistente e modal de ligações SPEC-0020 T7 */
+.ux-lk-dialog { position: fixed; inset: 0; background: rgb(0 0 0 / .6); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 60; }
+.ux-lk-dialog[hidden] { display: none; }
+.ux-lk-dialog-card { background: var(--ux-surface); color: var(--ux-text); border: 1px solid var(--ux-line-strong); border-radius: 12px; width: 100%; max-width: 680px; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 18px 50px rgb(0 0 0 / .35); }
+.ux-lk-dialog-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--ux-line); }
+.ux-lk-dialog-head h2 { margin: 0; font-size: 17px; color: var(--ux-text); }
+.ux-lk-dialog-body { padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.ux-lk-dialog-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--ux-line); background: var(--ux-surface-2); }
+.ux-lk-help-box { border-left: 3px solid var(--ux-info); background: var(--ux-surface-2); padding: 10px 12px; border-radius: 6px; font-size: 13px; color: var(--ux-text-2); }
+.ux-lk-help-box p { margin: 2px 0; }
+.ux-lk-input { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--ux-line-strong); background: var(--ux-bg); color: var(--ux-text); font-size: 14px; }
+.ux-lk-pick-list { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; border: 1px solid var(--ux-line); border-radius: 8px; }
+.ux-lk-pick-item { width: 100%; text-align: left; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--ux-line); background: transparent; color: var(--ux-text); cursor: pointer; display: flex; justify-content: space-between; font-size: 14px; }
+.ux-lk-pick-item:hover, .ux-lk-pick-item:focus, .ux-lk-pick-item.selected { background: var(--ux-accent-weak); color: var(--ux-accent-text); outline: none; }
+.ux-lk-radio-card { display: block; border: 1px solid var(--ux-line); border-radius: 8px; padding: 10px 12px; cursor: pointer; margin-bottom: 8px; }
+.ux-lk-radio-card:has(input:checked) { border-color: var(--ux-accent); background: var(--ux-accent-weak); }
+.ux-lk-preview { background: var(--ux-bg); border: 1px solid var(--ux-line); border-radius: 8px; padding: 10px; font-family: monospace; font-size: 12px; overflow-x: auto; max-height: 180px; white-space: pre; color: var(--ux-text); }

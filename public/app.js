@@ -9,6 +9,8 @@ import { initPalette } from './js/palette.js';
 import { initDepMap } from './js/depmap.js';
 import { initTimeline, renderPortfolioTimeline } from './js/timeline.js';
 import { initInboxPage, setInboxActions, onInboxChange, inboxHref, sortOpen } from './js/inbox.js';
+import { initLinksPage } from './js/links.js';
+import { initLinksWizard } from './js/links-wizard.js';
 
 let allProjects = [];
 let allAlexandreActions = [];
@@ -19,6 +21,7 @@ let currentViewMode = 'list'; // 'list', 'pipeline', 'table' ou 'radar'
 let showAllWaiting = false;
 let selectedProject = null;
 let drawerReturnFocus = null;
+let linksPage = null;
 
 const UX_GROUPS = [
   { key: 'blocked', label: 'Bloqueados' },
@@ -40,11 +43,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   initTimeline();
   initDepMap();
   initInboxPage({ onShow: () => { closeDrawer(); closeModal(); } });
+  const linksWizard = initLinksWizard();
+  linksPage = initLinksPage({ onShow: () => { closeDrawer(); closeModal(); }, getWizard: () => linksWizard });
   const palette = initPalette({ commands: [
     { id: 'sync', label: 'Sincronizar', keywords: 'varrer atualizar scan', run: () => document.getElementById('btn-rescan').click() },
     { id: 'briefing', label: 'Baixar briefing', keywords: 'notebooklm exportar', run: () => document.getElementById('btn-export-notebooklm').click() },
     { id: 'new', label: 'Novo projeto', keywords: 'adicionar pasta registrar', run: () => document.getElementById('btn-add-project').click() },
     { id: 'inbox', label: 'Abrir caixa de entrada', keywords: 'esperando voce pendencias', run: () => { location.hash = '#/inbox'; } },
+    { id: 'links', label: 'Ligar projetos', keywords: 'ligar ligacao dependencia mapa projetos', run: () => { location.hash = '#/links'; } },
+    { id: 'links-manual', label: 'Manual de ligações', keywords: 'manual ajuda como ligar projetos', run: () => { location.hash = '#/links/manual'; } },
     { id: 'radar', label: 'Ver radar do portfólio', keywords: 'grafico bolhas', run: () => { location.hash = '#/'; setViewMode('radar'); } },
     { id: 'timeline', label: 'Ver linha do tempo do portfólio', keywords: 'calendario ritmo commits', run: () => { location.hash = '#/'; setViewMode('timeline'); } },
     { id: 'home', label: 'Voltar ao painel', keywords: 'inicio lista', run: () => { location.hash = '#/'; } }
@@ -297,6 +304,7 @@ async function loadAllData() {
     renderVersions(statusRes);
     if (statusRes) renderScanStatus(statusRes);
     allProjects = projectsRes || [];
+    linksPage?.setProjects(allProjects);
     allAlexandreActions = actionsRes || [];
     setInboxActions(allAlexandreActions);
     if (kpisRes) {

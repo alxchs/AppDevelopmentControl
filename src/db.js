@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { uniqueSpecs, readSpecHours, categoryOf } from './production.js';
+import { linkKey } from './project-links.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -194,6 +195,7 @@ export class AppDb {
     this.migrateSchema();
     this.migrateActionsV3();
     this.initProductionTables();
+    this.initLinksTable();
   }
 
   // SPEC-0015: linha, impressao digital e corpo de cada pendencia; marcacoes "visto"/"nao e pendencia".
@@ -397,6 +399,33 @@ export class AppDb {
     // SPEC-0018: lista "dependencies" de nivel do controle (from/to/type), para o mapa de dependencias.
     const cols = new Set(this.db.prepare('PRAGMA table_info(production_imports)').all().map(c => c.name));
     if (!cols.has('dependencies_json')) this.db.exec('ALTER TABLE production_imports ADD COLUMN dependencies_json TEXT');
+    // SPEC-0020: ligacoes entre projetos declaradas no controle e estado sujo do arquivo.
+    if (!cols.has('external_links_json')) this.db.exec('ALTER TABLE production_imports ADD COLUMN external_links_json TEXT');
+    if (!cols.has('links_dirty')) this.db.exec('ALTER TABLE production_imports ADD COLUMN links_dirty INTEGER DEFAULT 0');
+  }
+
+  // SPEC-0020: rascunhos e gravacoes feitas pelo painel (dado do usuario, fora das 4 tabelas apagadas na importacao).
+  initLinksTable() {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS project_links (
+        link_key TEXT PRIMARY KEY,
+        from_project TEXT NOT NULL,
+        to_project TEXT NOT NULL,
+        to_project_id TEXT,
+        kind TEXT NOT NULL,
+        strength TEXT,
+        note TEXT,
+        status TEXT NOT NULL DEFAULT 'draft',
+        created_at TEXT NOT NULL,
+        created_by TEXT,
+        written_at TEXT,
+        write_sha256 TEXT,
+        insert_text TEXT,
+        insert_start INTEGER,
+        insert_end INTEGER,
+        undone_at TEXT
+      );
+    `);
   }
 
   purgeNonExistentProjects(existingNames) {
@@ -667,11 +696,14 @@ export class AppDb {
       } else {
         wipe();
         const control = prod.control || {};
-        this.db.prepare(`INSERT INTO production_imports (project_name, project_id, source_kind, control_path, events_path, baseline_path, imported_at, declared_updated_at, status, last_good_at, issue_counts_json, metrics_json, baseline_json, dependencies_json)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`)
+        const extDeps = Array.isArray(control.external_dependencies) ? control.external_dependencies : [];
+        this.db.prepare(`INSERT INTO production_imports (project_name, project_id, source_kind, control_path, events_path, baseline_path, imported_at, declared_updated_at, status, last_good_at, issue_counts_json, metrics_json, baseline_json, dependencies_json, external_links_json, links_dirty)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`)
           .run(projectName, control.project?.project_id ?? null, opts.sourceKind || 'production_v2', prod.files?.control ?? null, prod.files?.events ?? null, prod.files?.baseline ?? null,
             now, prod.declared_updated_at ?? null, prod.status, JSON.stringify(counts), prod.metrics ? JSON.stringify(prod.metrics) : null, prod.baseline ? JSON.stringify(prod.baseline) : null,
-            JSON.stringify(Array.isArray(control.dependencies) ? control.dependencies : []));
+            JSON.stringify(Array.isArray(control.dependencies) ? control.dependencies : []),
+            JSON.stringify(extDeps), prod.links_dirty ? 1 : 0);
+        this.reconcileDrafts(projectName, extDeps);
         const insSpec = this.db.prepare(`INSERT INTO production_specs (project_name, spec_id, title, type, state, category, points, points_confidence, hours_original, hours_current, hours_actual, hours_remaining, evidence_count, progress_json, dependencies_json, blockers_json, raw_json)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
         const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -1053,5 +1085,161 @@ export class AppDb {
       ORDER BY date DESC
       LIMIT ?
     `).all(limit).reverse();
+  }
+
+  // SPEC-0020: declaracao no projeto vence rascunho local do mesmo par/tipo.
+  reconcileDrafts(projectName, externalDeps = []) {
+    if (!Array.isArray(externalDeps) || externalDeps.length === 0) return;
+    const del = this.prepareCached("DELETE FROM project_links WHERE link_key = ? AND status = 'draft'");
+    for (const item of externalDeps) {
+      if (!item || typeof item !== 'object') continue;
+      const to = item.to ?? item.project;
+      const kind = item.kind;
+      if (!to || !kind) continue;
+      del.run(linkKey(projectName, kind, to));
+    }
+  }
+
+  getLinkInputs() {
+    const projs = this.prepareCached('SELECT name, path, specs_source FROM projects ORDER BY name').all();
+    const imps = this.prepareCached('SELECT project_name, project_id, status, control_path, external_links_json, links_dirty FROM production_imports').all();
+    const impMap = new Map(imps.map(i => [i.project_name, i]));
+    const projetos = projs.map(p => {
+      const imp = impMap.get(p.name);
+      return {
+        ...p,
+        prod_status: imp?.status || 'absent',
+        project_id: imp?.project_id || null,
+        control_path: imp?.control_path || null,
+      };
+    });
+
+    const declaradas = [];
+    for (const imp of imps) {
+      if (!imp.external_links_json) continue;
+      let parsed = [];
+      try {
+        const arr = JSON.parse(imp.external_links_json);
+        if (Array.isArray(arr)) parsed = arr;
+      } catch (e) { /* json invalido ignorado */ }
+      if (parsed.length > 0) {
+        declaradas.push({
+          project: imp.project_name,
+          dirty: Boolean(imp.links_dirty),
+          links: parsed,
+        });
+      }
+    }
+
+    const rows = this.prepareCached('SELECT * FROM project_links ORDER BY created_at ASC').all();
+    const rascunhos = [];
+    const gravadas = [];
+    for (const r of rows) {
+      const item = {
+        link_key: r.link_key,
+        from: r.from_project,
+        to: r.to_project,
+        to_project_id: r.to_project_id || null,
+        kind: r.kind,
+        strength: r.strength || null,
+        note: r.note || '',
+        created_at: r.created_at,
+        created_by: r.created_by || null,
+        written_at: r.written_at || null,
+        write_sha256: r.write_sha256 || null,
+        insert_text: r.insert_text || null,
+        insert_start: r.insert_start ?? null,
+        insert_end: r.insert_end ?? null,
+      };
+      if (r.status === 'draft') rascunhos.push(item);
+      else if (r.status === 'written') gravadas.push(item);
+    }
+
+    return { projetos, declaradas, rascunhos, gravadas };
+  }
+
+  createLinkDraft(link) {
+    const now = link.declared_at || new Date().toISOString();
+    const by = link.declared_by || 'Alexandre (via AppDevelopmentControl)';
+    this.prepareCached(`
+      INSERT INTO project_links (link_key, from_project, to_project, to_project_id, kind, strength, note, status, created_at, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)
+      ON CONFLICT(link_key) DO UPDATE SET
+        from_project = excluded.from_project,
+        to_project = excluded.to_project,
+        to_project_id = excluded.to_project_id,
+        kind = excluded.kind,
+        strength = excluded.strength,
+        note = excluded.note,
+        status = 'draft',
+        created_at = excluded.created_at,
+        created_by = excluded.created_by,
+        undone_at = NULL
+    `).run(link.link_key, link.from, link.to, link.to_project_id || null, link.kind, link.strength || null, link.note || '', now, by);
+    return this.getLinkRecord(link.link_key);
+  }
+
+  deleteLinkDraft(key) {
+    const info = this.prepareCached("DELETE FROM project_links WHERE link_key = ? AND status = 'draft'").run(key);
+    return info.changes > 0;
+  }
+
+  getLinkRecord(key) {
+    return this.prepareCached('SELECT * FROM project_links WHERE link_key = ?').get(key) || null;
+  }
+
+  markLinkWritten(link, meta = {}) {
+    const now = meta.writtenAt || new Date().toISOString();
+    const by = link.declared_by || 'Alexandre (via AppDevelopmentControl)';
+    this.prepareCached(`
+      INSERT INTO project_links (link_key, from_project, to_project, to_project_id, kind, strength, note, status, created_at, created_by, written_at, write_sha256, insert_text, insert_start, insert_end, undone_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'written', ?, ?, ?, ?, ?, ?, ?, NULL)
+      ON CONFLICT(link_key) DO UPDATE SET
+        status = 'written',
+        written_at = excluded.written_at,
+        write_sha256 = excluded.write_sha256,
+        insert_text = excluded.insert_text,
+        insert_start = excluded.insert_start,
+        insert_end = excluded.insert_end,
+        undone_at = NULL
+    `).run(
+      link.link_key, link.from, link.to, link.to_project_id || null, link.kind, link.strength || null, link.note || '',
+      link.declared_at || now, by, now, meta.sha256 || null, meta.insertText || null, meta.insertStart ?? null, meta.insertEnd ?? null
+    );
+    // Atualiza external_links_json e links_dirty imediatamente sem esperar nova varredura (D-8)
+    const imp = this.prepareCached('SELECT external_links_json FROM production_imports WHERE project_name = ?').get(link.from);
+    if (imp) {
+      let arr = [];
+      try { const p = JSON.parse(imp.external_links_json || '[]'); if (Array.isArray(p)) arr = p; } catch (e) {}
+      const k = link.link_key;
+      if (!arr.some(x => x && typeof x === 'object' && linkKey(link.from, x.kind, x.to ?? x.project) === k)) {
+        const entry = { project: link.to, kind: link.kind };
+        if (link.to_project_id) entry.project_id = link.to_project_id;
+        if (link.strength) entry.strength = link.strength;
+        if (link.note) entry.note = link.note;
+        if (link.declared_at) entry.declared_at = link.declared_at;
+        if (link.declared_by) entry.declared_by = link.declared_by;
+        arr.push(entry);
+      }
+      this.prepareCached('UPDATE production_imports SET external_links_json = ?, links_dirty = 1 WHERE project_name = ?')
+        .run(JSON.stringify(arr), link.from);
+    }
+    return this.getLinkRecord(link.link_key);
+  }
+
+  markLinkUndone(key, undoneAt = new Date().toISOString()) {
+    const rec = this.getLinkRecord(key);
+    this.prepareCached("UPDATE project_links SET status = 'undone', undone_at = ? WHERE link_key = ?").run(undoneAt, key);
+    if (rec) {
+      const imp = this.prepareCached('SELECT external_links_json FROM production_imports WHERE project_name = ?').get(rec.from_project);
+      if (imp) {
+        let arr = [];
+        try { const p = JSON.parse(imp.external_links_json || '[]'); if (Array.isArray(p)) arr = p; } catch (e) {}
+        arr = arr.filter(x => !(x && typeof x === 'object' && linkKey(rec.from_project, x.kind, x.to ?? x.project) === key));
+        this.prepareCached('UPDATE production_imports SET external_links_json = ? WHERE project_name = ?')
+          .run(JSON.stringify(arr), rec.from_project);
+      }
+    }
+    return this.getLinkRecord(key);
   }
 }

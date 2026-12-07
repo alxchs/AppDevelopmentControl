@@ -8,18 +8,19 @@
     "status": "active",
     "migration_status": "migrated",
     "baseline_at": "2026-11-13T10:00:00-03:00",
-    "last_updated_at": "2026-11-30T01:00:00-03:00",
+    "last_updated_at": "2026-12-07T20:50:00-03:00",
     "last_updated_by": "Claude"
   },
   "summary": {
-    "spec_count": 19,
+    "spec_count": 20,
     "task_count": null,
     "status_counts": {
-      "completed": 14,
-      "in_validation": 5
+      "completed": 15,
+      "in_validation": 5,
+      "not_started": 0
     },
-    "total_points": 95,
-    "completed_points_equivalent": 66,
+    "total_points": 103,
+    "completed_points_equivalent": 74,
     "remaining_points": 29,
     "original_estimate_hours": 42,
     "current_estimate_hours": 42,
@@ -1149,6 +1150,73 @@
         "docs/specs/019-command-palette/tasks.md"
       ],
       "migration_status": "native_v2"
+    },
+    {
+      "id": "SPEC-0020",
+      "legacy_ids": [],
+      "title": "Ligacoes entre projetos (manual, ajuda e gravacao no projeto)",
+      "type": "feature",
+      "state": "completed",
+      "category": "finalizadas",
+      "priority": null,
+      "owner": "AGY",
+      "points": 8,
+      "points_confidence": "medium",
+      "points_justification": "Peso 8: assistente de ligacao, mapa de projetos, manual e ajuda offline, leitura das ligacoes declaradas nos projetos e gravacao segura no controle do projeto (primeira vez que o painel escreve em outro projeto).",
+      "hours": {
+        "original": null,
+        "current": null,
+        "actual": null,
+        "remaining": null,
+        "actual_method": null,
+        "note": "horas nao estimadas"
+      },
+      "progress": {
+        "development": 100,
+        "test_validation": 100,
+        "integration": 100,
+        "documentation": 100,
+        "overall_rule": "media simples das 4 dimensoes"
+      },
+      "progress_note": "T1 a T8 implementadas pela AGY (BE 1.7.0, FE 1.10.0); auditadas e aprovadas pela Claude em 07/12/2026 (npm test 169 PASS, 0 FAIL; check:version e Validar-Producao OK); integrada na main pelo /merge push do Alexandre. Nao provado: acesso real de outro computador da LAN e gravacao em projeto fora de fixture.",
+      "evidence": [
+        {
+          "kind": "doc",
+          "ref": "docs/specs/020-project-links/spec.md",
+          "note": "aprovada pelo Alexandre em 07/12/2026"
+        },
+        {
+          "kind": "test",
+          "ref": "test/test_links_spec20.mjs",
+          "note": "T1, T2, T4, T5, T6 verdes"
+        },
+        {
+          "kind": "test",
+          "ref": "test/test_links_writer_spec20.mjs",
+          "note": "T3a e T3b verdes (applyWrite 979 KB em 264.1 ms)"
+        },
+        {
+          "kind": "ui",
+          "ref": "evidencia/spec20/headless-links.json",
+          "note": "Chrome headless sem erros, 400 px sem rolagem lateral, capturas salvas"
+        },
+        {
+          "kind": "audit",
+          "ref": "caixa 20261207-201434_claude_APROVADO_SPEC-0020",
+          "note": "auditoria independente da Claude: testes, guarda de rotas, project-writer"
+        }
+      ],
+      "blockers": [],
+      "dependencies": [
+        "SPEC-0018",
+        "SPEC-0013"
+      ],
+      "source_files": [
+        "docs/specs/020-project-links/spec.md",
+        "docs/specs/020-project-links/plan.md",
+        "docs/specs/020-project-links/tasks.md"
+      ],
+      "migration_status": "native_v2"
     }
   ],
   "dependencies": [
@@ -1209,6 +1277,16 @@
     },
     {
       "from": "SPEC-0019",
+      "to": "SPEC-0013",
+      "type": "depends_on"
+    },
+    {
+      "from": "SPEC-0020",
+      "to": "SPEC-0018",
+      "type": "depends_on"
+    },
+    {
+      "from": "SPEC-0020",
       "to": "SPEC-0013",
       "type": "depends_on"
     }

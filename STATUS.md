@@ -49,3 +49,7 @@
 ## DISCOVERY (29/11/2026, Claude)
 - `tools/gen-specs-md.mjs` gera `SPECS.md` com o emoji vermelho para "Em Andamento" (METODO §28 proíbe vermelho). Trocar por outro marcador numa entrega que mexa no gerador.
 - `test/temp-close-*.db` continua sobrando a cada `npm test` (19 arquivos em 29/11/2026), apesar da lição em `INSTRUCTIONS_OPERARY.md` → Testes. Achar o teste que ainda gera o nome duas vezes ou grava em `test/`.
+
+## DISCOVERY (07/12/2026, Claude / AGY — SPEC-0020)
+- As rotas antigas do painel (`src/server.js`) continuam com `Access-Control-Allow-Origin: *` e sem guarda de origem/loopback; rotas novas `/api/links*` já isolam isso, e o restante fica para spec própria.
+- O campo `external_dependencies` (usado pela SPEC-0020 no `production-control.json`) deve ser incluído na documentação do protocolo v2 em `~/.dev-method/producao/Protocolo_Controle_Producao_SPECS_v2.md` (fora do escopo desta branch).

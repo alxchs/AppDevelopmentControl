@@ -14,20 +14,20 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 {
   "projeto": "AppDevelopmentControl",
   "versao_atual": "1.0.0 (package.json)",
-  "data_extracao": "2026-11-30",
+  "data_extracao": "2026-12-07",
   "fonte": "docs/production/production-control.json",
   "metricas": {
-    "total_specs": 19,
-    "total_pontos": 95,
+    "total_specs": 20,
+    "total_pontos": 103,
     "finalizadas": {
-      "quantidade": 14,
-      "pontos": 66,
-      "percentual": 69.5
+      "quantidade": 15,
+      "pontos": 74,
+      "percentual": 71.8
     },
     "em_andamento": {
       "quantidade": 5,
       "pontos": 29,
-      "percentual": 30.5
+      "percentual": 28.2
     },
     "fila": {
       "quantidade": 0,
@@ -55,17 +55,17 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 
 | Categoria | Quantidade | Pontos | % dos pontos |
 |:---|:---:|:---:|:---:|
-| ⚪ Finalizadas | 14 | 66 | 69.5% |
-| 🔴 Em Andamento | 5 | 29 | 30.5% |
+| ⚪ Finalizadas | 15 | 74 | 71.8% |
+| 🔴 Em Andamento | 5 | 29 | 28.2% |
 | 🟢 Fila | 0 | 0 | 0% |
 | 🟡 Dependendo de mim / Alexandre | 0 | 0 | 0% |
 | ⛔ Impedidas | 0 | 0 | 0% |
 | ➖ Inválidas / Descartadas | 0 | 0 | 0% |
-| **TOTAL** | **19** | **95** | **100%** |
+| **TOTAL** | **20** | **103** | **100%** |
 
 ## 3. Agrupamento Detalhado
 
-### ⚪ Finalizadas (14 specs · 66 pontos)
+### ⚪ Finalizadas (15 specs · 74 pontos)
 - **SPEC-0001** (Peso 3) — Setup inicial e painel executivo base (AppDevelopmentControl)
 - **SPEC-0002** (Peso 5) — Saude do portfolio, SDD Maturity Score e direcao executiva (SQLite WAL, scanner, servidor LAN)
 - **SPEC-0003** (Peso 5) — Deep Executive Intelligence: stacks, metadados de continuidade, commits recentes, tripla visualizacao
@@ -80,6 +80,7 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 - **SPEC-0017** (Peso 8) — Calendario de atividade e linha do tempo das specs
 - **SPEC-0018** (Peso 5) — Mapa de dependencias entre specs
 - **SPEC-0019** (Peso 3) — Procurar tudo com Ctrl+K (projetos, specs, pendencias, commits, acoes)
+- **SPEC-0020** (Peso 8) — Ligacoes entre projetos (manual, ajuda e gravacao no projeto)
 
 ### 🔴 Em Andamento (5 specs · 29 pontos)
 - **SPEC-0007** (Peso 8) — Dashboard consome docs/production v2: control.json, events.jsonl, baseline, reconstrucao SQLite, validacao de schema, metricas dos 11 e 12 do protocolo
@@ -123,4 +124,5 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 | **SPEC-0017** | Calendario de atividade e linha do tempo das specs | 8 | ⚪ Finalizada | Claude | — |
 | **SPEC-0018** | Mapa de dependencias entre specs | 5 | ⚪ Finalizada | Claude | — |
 | **SPEC-0019** | Procurar tudo com Ctrl+K (projetos, specs, pendencias, commits, acoes) | 3 | ⚪ Finalizada | Claude | — |
+| **SPEC-0020** | Ligacoes entre projetos (manual, ajuda e gravacao no projeto) | 8 | ⚪ Finalizada | AGY | — |
 

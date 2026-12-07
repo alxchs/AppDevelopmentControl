@@ -1,6 +1,6 @@
-// Paginas por hash (#/p/... da SPEC-0013, #/inbox da SPEC-0015) sobre o painel inicial (#ux-home).
+// Paginas por hash (#/p/... da SPEC-0013, #/inbox da SPEC-0015, #/links da SPEC-0020) sobre o painel inicial (#ux-home).
 // Cada pagina esconde o painel ao entrar; ao sair, o painel so volta se o novo endereco nao for outra pagina.
-const PAGE_HASH_RE = /^#\/(p|inbox)(\/|$)/;
+const PAGE_HASH_RE = /^#\/(p|inbox|links)(\/|$)/;
 let homeScroll = 0;
 let baseTitle = null;
 

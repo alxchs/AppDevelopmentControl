@@ -1,6 +1,7 @@
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { getLanAddresses } from './lan.js';
 import { generateNotebookLmDoc } from './notebooklm.js';
@@ -8,6 +9,9 @@ import { listProjectSpecs, readSpecDoc } from './spec-reader.js';
 import { actionHints } from './actions.js';
 import { buildDependencyGraph } from './dependencies.js';
 import { specDates } from './timeline.js';
+import { mergeLinks, buildProjectGraph, validateNewLink } from './project-links.js';
+import { isPathWithinAllowedRoots } from './paths.js';
+import { planWrite, applyWrite, planRemove, applyRemove, undoWrite } from './project-writer.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,16 +27,6 @@ const DEFAULT_ALLOWED_ROOTS = (process.env.ADC_ALLOWED_ROOTS || 'c:\\desenv')
   .map(r => path.resolve(r.trim()))
   .filter(Boolean);
 const AUTO_SCAN_INTERVAL_MS = parseInt(process.env.ADC_AUTOSCAN_MS || String(10 * 60 * 1000), 10);
-
-function isPathWithinAllowedRoots(targetPath, allowedRoots) {
-  const resolved = path.resolve(targetPath);
-  const norm = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
-  return allowedRoots.some(root => {
-    const r = process.platform === 'win32' ? path.resolve(root).toLowerCase() : path.resolve(root);
-    const withSep = r.endsWith(path.sep) ? r : r + path.sep;
-    return norm === r || norm.startsWith(withSep);
-  });
-}
 
 // Banco e scanner padrao so nascem quando preciso (importar este modulo nao abre o banco real); testes injetam os seus.
 let defaultDeps = null;
@@ -95,6 +89,39 @@ function sendJson(res, statusCode, data) {
   res.end(JSON.stringify(data));
 }
 
+function sendNoCorsJson(res, statusCode, data) {
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store'
+  });
+  res.end(JSON.stringify(data));
+}
+
+function isLoopbackAddress(addr) {
+  if (!addr) return false;
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
+function isLoopbackHost(hostHeader) {
+  if (!hostHeader || typeof hostHeader !== 'string') return false;
+  const raw = hostHeader.trim().toLowerCase();
+  const hostOnly = raw.startsWith('[')
+    ? raw.slice(0, raw.indexOf(']') + 1)
+    : raw.split(':')[0];
+  return hostOnly === 'localhost' || hostOnly === '127.0.0.1' || hostOnly === '[::1]' || hostOnly === '::1';
+}
+
+function isSameOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    const u = new URL(origin);
+    return u.host.toLowerCase() === String(req.headers.host || '').toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 // Helper para entrega segura de arquivos estaticos com tratamento de streams
 function serveStaticFile(res, filePath, fallbackToIndex = true) {
   try {
@@ -153,6 +180,55 @@ function serveStaticFile(res, filePath, fallbackToIndex = true) {
 export function createServer(deps = {}) {
   let resolvedDeps = deps.db ? { db: deps.db, scanner: deps.scanner || { scanAll: () => [], scanSingleProject: () => null } } : null;
   const allowedRoots = (deps.allowedRoots || DEFAULT_ALLOWED_ROOTS).map(r => path.resolve(r));
+  const nowFn = typeof deps.now === 'function' ? deps.now : () => Date.now();
+  const getRemoteAddress = typeof deps.getRemoteAddress === 'function'
+    ? deps.getRemoteAddress
+    : (req) => req.socket?.remoteAddress || '';
+  const linkTokens = new Map();
+  const TOKEN_TTL_MS = 2 * 60 * 1000;
+
+  function canWriteFromRequest(req) {
+    return isLoopbackAddress(getRemoteAddress(req)) && isLoopbackHost(req.headers.host);
+  }
+
+  function guardMutation(req, { requireLoopback = false } = {}) {
+    if (!isSameOrigin(req)) {
+      return { ok: false, status: 403, error: 'Requisição bloqueada: origem diferente do painel.' };
+    }
+    if (requireLoopback && !canWriteFromRequest(req)) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Abra o painel no computador onde ele roda para gravar, remover ou desfazer no projeto.',
+      };
+    }
+    return { ok: true };
+  }
+
+  function issueLinkToken({ project, op, linkKey, sha256 }) {
+    const token = crypto.randomBytes(16).toString('hex');
+    linkTokens.set(token, { project, op, linkKey, sha256, expiresAt: nowFn() + TOKEN_TTL_MS });
+    return token;
+  }
+
+  function consumeLinkToken(token, { project, op, linkKey }) {
+    if (!token || typeof token !== 'string') {
+      return { ok: false, error: 'Token de confirmação obrigatório.' };
+    }
+    const entry = linkTokens.get(token);
+    if (!entry) {
+      return { ok: false, error: 'Token inválido ou já utilizado.' };
+    }
+    if (nowFn() > entry.expiresAt) {
+      linkTokens.delete(token);
+      return { ok: false, error: 'Token expirado; gere a pré-visualização novamente.' };
+    }
+    if (entry.project !== project || entry.op !== op || entry.linkKey !== linkKey) {
+      return { ok: false, error: 'Token não corresponde a esta operação.' };
+    }
+    linkTokens.delete(token);
+    return { ok: true, sha256: entry.sha256 };
+  }
   const scanState = {
     isScanning: false,
     lastScanAt: null,
@@ -201,8 +277,11 @@ export function createServer(deps = {}) {
       const pathname = parsedUrl.pathname;
       const method = req.method;
 
-      // Tratar CORS pre-flight
+      // Tratar CORS pre-flight (rotas /api/links* nunca liberam CORS)
       if (method === 'OPTIONS') {
+        if (pathname.startsWith('/api/links')) {
+          return sendNoCorsJson(res, 403, { error: 'CORS não permitido para rotas de ligações.' });
+        }
         res.writeHead(204, {
           'Access-Control-Allow-Origin': '*',
           'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
@@ -305,6 +384,236 @@ export function createServer(deps = {}) {
         const input = db.getDependencyInputs(name);
         if (!input) return sendJson(res, 404, { error: 'Projeto não encontrado' });
         return sendJson(res, 200, { name, ...buildDependencyGraph(input.specs, input.topDeps) });
+      }
+
+      // 4f. SPEC-0020: ligacoes entre projetos (leitura, rascunhos, gravacao, remocao e desfazer)
+      if (pathname === '/api/links' && method === 'GET') {
+        const inputs = db.getLinkInputs();
+        const merged = mergeLinks(inputs.declaradas, inputs.rascunhos, inputs.gravadas, inputs.projetos);
+        const graph = buildProjectGraph(merged.links, inputs.projetos);
+        return sendNoCorsJson(res, 200, {
+          nodes: graph.nodes,
+          edges: graph.edges,
+          links: merged.links,
+          missingTargets: graph.missingTargets,
+          cycles: graph.cycles,
+          mostUsed: graph.mostUsed,
+          isolatedCount: graph.isolatedCount,
+          draftsCount: merged.draftsCount,
+          problemas: merged.problemas,
+          can_write: canWriteFromRequest(req),
+        });
+      }
+
+      if (pathname === '/api/links' && method === 'POST') {
+        const g = guardMutation(req, { requireLoopback: false });
+        if (!g.ok) return sendNoCorsJson(res, g.status, { error: g.error });
+        try {
+          const body = await parseJsonBody(req, 32 * 1024);
+          const inputs = db.getLinkInputs();
+          const merged = mergeLinks(inputs.declaradas, inputs.rascunhos, inputs.gravadas, inputs.projetos);
+          const val = validateNewLink(body, merged.links, inputs.projetos);
+          if (!val.valid) return sendNoCorsJson(res, 400, { error: val.error, code: val.code });
+          db.createLinkDraft(val.link);
+          return sendNoCorsJson(res, 201, {
+            success: true,
+            link: { ...val.link, state: 'draft' },
+          });
+        } catch (e) {
+          return sendNoCorsJson(res, e.statusCode || 400, { error: e.message });
+        }
+      }
+
+      const linkDeleteMatch = pathname.match(/^\/api\/links\/([0-9a-f]{12})$/);
+      if (linkDeleteMatch && method === 'DELETE') {
+        const g = guardMutation(req, { requireLoopback: false });
+        if (!g.ok) return sendNoCorsJson(res, g.status, { error: g.error });
+        const removed = db.deleteLinkDraft(linkDeleteMatch[1]);
+        if (!removed) {
+          return sendNoCorsJson(res, 404, { error: 'Rascunho não encontrado.' });
+        }
+        return sendNoCorsJson(res, 200, { success: true, link_key: linkDeleteMatch[1] });
+      }
+
+      const linkActionMatch = pathname.match(/^\/api\/links\/([0-9a-f]{12})\/(write-preview|write|remove-preview|remove|undo)$/);
+      if (linkActionMatch && method === 'POST') {
+        const key = linkActionMatch[1];
+        const action = linkActionMatch[2];
+        const requireLoopback = action === 'write' || action === 'remove' || action === 'undo';
+        const g = guardMutation(req, { requireLoopback });
+        if (!g.ok) return sendNoCorsJson(res, g.status, { error: g.error });
+
+        let body = {};
+        try {
+          body = await parseJsonBody(req, 16 * 1024);
+        } catch (e) {
+          return sendNoCorsJson(res, e.statusCode || 400, { error: e.message });
+        }
+
+        const inputs = db.getLinkInputs();
+        const merged = mergeLinks(inputs.declaradas, inputs.rascunhos, inputs.gravadas, inputs.projetos);
+        const link = merged.links.find(l => l.link_key === key);
+        const rec = db.getLinkRecord(key);
+        const projName = link?.from || rec?.from_project;
+        const proj = projName ? inputs.projetos.find(p => p.name.toLowerCase() === projName.toLowerCase()) : null;
+
+        if (!proj) {
+          return sendNoCorsJson(res, 404, { error: 'Ligação ou projeto de origem não encontrado.' });
+        }
+        const isWorktreeOnly = proj.specs_source === 'production_v2_worktree';
+
+        if (action === 'write-preview') {
+          if (!canWriteFromRequest(req)) {
+            return sendNoCorsJson(res, 200, {
+              ok: false,
+              code: 'remote_client',
+              reason: 'Abra o painel no computador onde ele roda para gravar no projeto.',
+            });
+          }
+          if (!link) return sendNoCorsJson(res, 404, { error: 'Ligação não encontrada.' });
+          const plan = planWrite({ projectPath: proj.path, allowedRoots, isWorktreeOnly, link, now: nowFn });
+          if (!plan.ok) return sendNoCorsJson(res, 200, plan);
+          const token = issueLinkToken({ project: proj.name, op: 'write', linkKey: key, sha256: plan.sha256 });
+          return sendNoCorsJson(res, 200, { ...plan, token });
+        }
+
+        if (action === 'write') {
+          if (!link) return sendNoCorsJson(res, 404, { error: 'Ligação não encontrada.' });
+          const tok = consumeLinkToken(body?.token, { project: proj.name, op: 'write', linkKey: key });
+          if (!tok.ok) return sendNoCorsJson(res, 403, { error: tok.error, code: 'invalid_token' });
+          const resW = applyWrite({
+            projectPath: proj.path,
+            allowedRoots,
+            isWorktreeOnly,
+            link,
+            expectedSha256: tok.sha256,
+            now: nowFn,
+          });
+          if (!resW.ok) {
+            const st = resW.code === 'file_changed' ? 409 : 400;
+            return sendNoCorsJson(res, st, { error: resW.reason, code: resW.code });
+          }
+          db.markLinkWritten(link, {
+            writtenAt: resW.writtenAt,
+            sha256: resW.newSha256,
+            insertText: resW.insertText,
+            insertStart: resW.insertStart,
+            insertEnd: resW.insertEnd,
+          });
+          const undoToken = issueLinkToken({ project: proj.name, op: 'undo', linkKey: key, sha256: resW.newSha256 });
+          return sendNoCorsJson(res, 200, {
+            success: true,
+            link_key: key,
+            state: 'awaiting_commit',
+            file: resW.file,
+            writtenAt: resW.writtenAt,
+            undoToken,
+          });
+        }
+
+        if (action === 'remove-preview') {
+          if (!canWriteFromRequest(req)) {
+            return sendNoCorsJson(res, 200, {
+              ok: false,
+              code: 'remote_client',
+              reason: 'Abra o painel no computador onde ele roda para remover do projeto.',
+            });
+          }
+          if (!link) return sendNoCorsJson(res, 404, { error: 'Ligação não encontrada.' });
+          const plan = planRemove({
+            projectPath: proj.path,
+            allowedRoots,
+            isWorktreeOnly,
+            linkKeyToRemove: key,
+            sourceProject: proj.name,
+          });
+          if (!plan.ok) return sendNoCorsJson(res, 200, plan);
+          const token = issueLinkToken({ project: proj.name, op: 'remove', linkKey: key, sha256: plan.sha256 });
+          return sendNoCorsJson(res, 200, { ...plan, token });
+        }
+
+        if (action === 'remove') {
+          if (!link) return sendNoCorsJson(res, 404, { error: 'Ligação não encontrada.' });
+          const tok = consumeLinkToken(body?.token, { project: proj.name, op: 'remove', linkKey: key });
+          if (!tok.ok) return sendNoCorsJson(res, 403, { error: tok.error, code: 'invalid_token' });
+          const resR = applyRemove({
+            projectPath: proj.path,
+            allowedRoots,
+            isWorktreeOnly,
+            linkKeyToRemove: key,
+            sourceProject: proj.name,
+            expectedSha256: tok.sha256,
+            now: nowFn,
+          });
+          if (!resR.ok) {
+            const st = resR.code === 'file_changed' ? 409 : 400;
+            return sendNoCorsJson(res, st, { error: resR.reason, code: resR.code });
+          }
+          db.markLinkUndone(key, resR.removedAt);
+          return sendNoCorsJson(res, 200, { success: true, link_key: key, removedAt: resR.removedAt });
+        }
+
+        if (action === 'undo') {
+          const tok = consumeLinkToken(body?.token, { project: proj.name, op: 'undo', linkKey: key });
+          if (!tok.ok) return sendNoCorsJson(res, 403, { error: tok.error, code: 'invalid_token' });
+          if (!rec || rec.status !== 'written') {
+            return sendNoCorsJson(res, 404, { error: 'Nenhuma gravação ativa para desfazer.' });
+          }
+          const resU = undoWrite({
+            projectPath: proj.path,
+            allowedRoots,
+            isWorktreeOnly,
+            writeRecord: rec,
+            now: nowFn,
+          });
+          if (!resU.ok) {
+            const st = resU.code === 'file_changed' ? 409 : 400;
+            return sendNoCorsJson(res, st, { error: resU.reason, code: resU.code });
+          }
+          db.markLinkUndone(key, resU.undoneAt);
+          return sendNoCorsJson(res, 200, { success: true, link_key: key, undoneAt: resU.undoneAt });
+        }
+      }
+
+      const projLinksMatch = pathname.match(/^\/api\/projects\/([^/]+)\/links$/);
+      if (projLinksMatch && method === 'GET') {
+        let name;
+        try {
+          name = decodeURIComponent(projLinksMatch[1]);
+        } catch (e) {
+          const err = new URIError('URI malformed');
+          err.statusCode = 400;
+          throw err;
+        }
+        const inputs = db.getLinkInputs();
+        const proj = inputs.projetos.find(p => p.name.toLowerCase() === name.toLowerCase());
+        if (!proj) return sendNoCorsJson(res, 404, { error: 'Projeto não encontrado' });
+        const merged = mergeLinks(inputs.declaradas, inputs.rascunhos, inputs.gravadas, inputs.projetos);
+        const pName = proj.name;
+        const mine = merged.links.filter(l => l.from === pName || l.to === pName);
+        return sendNoCorsJson(res, 200, {
+          name: pName,
+          depends_on: mine.filter(l => l.from === pName && l.kind === 'depends_on'),
+          used_by: mine.filter(l => l.to === pName && l.kind === 'depends_on'),
+          derived_from: mine.filter(l => l.from === pName && l.kind === 'derived_from'),
+          part_of: mine.filter(l => l.from === pName && l.kind === 'part_of'),
+          related: mine.filter(l => l.kind === 'related'),
+          links: mine,
+        });
+      }
+
+      // 4g. SPEC-0020: manual de ligacoes (fonte unica em docs/manual-ligacoes.md, FR-018)
+      if (pathname === '/api/manual/links' && method === 'GET') {
+        const manualPath = path.resolve(path.join(__dirname, '..', 'docs', 'manual-ligacoes.md'));
+        if (!fs.existsSync(manualPath)) {
+          return sendNoCorsJson(res, 404, { error: 'Manual de ligações não encontrado.' });
+        }
+        const text = fs.readFileSync(manualPath, 'utf8');
+        res.writeHead(200, {
+          'Content-Type': 'text/markdown; charset=utf-8',
+          'Cache-Control': 'no-store',
+        });
+        return res.end(text);
       }
 
       // 4e. SPEC-0017: linha do tempo de um projeto (commits por dia e datas das specs)

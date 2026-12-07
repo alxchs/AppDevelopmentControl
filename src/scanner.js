@@ -341,6 +341,14 @@ export class ProjectScanner {
       projectRecord.sdd_score = maturity.score;
       projectRecord.pipeline_stage = pipelineStage;
 
+      // SPEC-0020: verifica se production-control.json tem alteracao nao commitada apenas quando declara ligacoes.
+      if (accepted && Array.isArray(production.prod.control?.external_dependencies) && production.prod.control.external_dependencies.length > 0 && hasGit && !production.sourceWorktree) {
+        const dirtyOut = this.safeGit(['status', '--porcelain', '--', 'docs/production/production-control.json'], projectPath);
+        production.prod.links_dirty = Boolean(dirtyOut && dirtyOut.trim().length > 0);
+      } else {
+        production.prod.links_dirty = false;
+      }
+
       // Persistir no SQLite
       this.db.upsertProject(projectRecord);
       this.db.saveWorktrees(name, enrichedWorktrees);

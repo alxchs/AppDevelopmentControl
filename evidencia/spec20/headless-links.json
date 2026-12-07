@@ -1,0 +1,42 @@
+{
+  "ac28": {
+    "emptyText": "Nenhuma ligação cadastrada\n\nLigações mostram como os projetos do portfólio se relacionam (qual usa qual, qual nasceu de qual ou faz parte de uma suíte).\n\nLigar é opcional: projetos sem ligação continuam normais, sem alertas e sem perda de pontuação.\n\nLigar a outro projeto\nComo ligar projetos",
+    "hasBannerError": false
+  },
+  "ac1_open": "Passo 1 de 3 — Escolher o outro projeto",
+  "ac6_esc": true,
+  "ac2_candidates": [
+    "Beta"
+  ],
+  "ac3_kinds": [
+    "depends_on",
+    "derived_from",
+    "part_of",
+    "related"
+  ],
+  "ac7_preview": ",\n  \"external_dependencies\": [\n    {\n      \"project\": \"Beta\",\n      \"project_id\": \"PRJ-beta\",\n      \"kind\": \"depends_on\",\n      \"strength\": \"hard\",\n      \"declared_at\": \"2026-12-07T20:35:12.250Z\",\n      \"declared_by\": \"Alexandre (via AppDevelopmentControl)\"\n    }\n  ]",
+  "ac10_written": "No projeto · aguardando commit: gravado em C:\\Users\\alxch\\AppData\\Local\\Temp\\agy\\8ee9ad59-46fc-4a78-93d0-5c1d91af2c1d\\desenv\\utils\\AppDevelopmentControl\\repos\\Alfa\\docs\\production\\production-control.json. O painel nunca faz commit; quem trabalha no projeto commita normalmente.\nDesfazer",
+  "ac17_map": {
+    "nodes": 3,
+    "edges": 2,
+    "foot": "Beta é usado por 1 projeto(s) · 0 projeto(s) sem ligação (normal)",
+    "draftBanner": "1 ligação(ões) ainda não gravadas nos projetos (rascunhos só no painel).\nGravar rascunhos"
+  },
+  "noRed": "OK",
+  "ac21_tab": "\n          Ligar a outro projeto\n          Como ligar projetos\n          Ver mapa completo\n        \n        \n                Depende de (1)\n                \n    \n      Beta\n      Depende de (Forte)\n      No projeto · aguardando commit\n    \n    \n      Detalhes\n    \n  \n              ",
+  "ac30_headings": [
+    "1. O que é uma ligação e por que é opcional",
+    "2. Os 4 tipos de ligação (com exemplos)",
+    "3. Passo a passo com o assistente",
+    "4. O que significa gravar no projeto e por que o painel pede permissão",
+    "5. Os estados de uma ligação",
+    "6. Como remover e desfazer",
+    "7. Perguntas frequentes e o que fazer em cada aviso"
+  ],
+  "ac32_palette": true,
+  "narrow": {
+    "pageScroll": 400,
+    "client": 400
+  },
+  "logs": []
+}
