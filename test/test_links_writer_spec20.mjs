@@ -213,7 +213,7 @@ function initGitProject(dir, projectId, name, withEvent = true) {
     }) + '\n';
     fs.writeFileSync(path.join(dir, 'docs', 'production', 'production-events.jsonl'), ev);
   }
-  execFileSync('git', ['init'], { cwd: dir, env: gitEnv, windowsHide: true });
+  execFileSync('git', ['init', '-b', 'worktree-fixture'], { cwd: dir, env: gitEnv, windowsHide: true });
   execFileSync('git', ['add', '.'], { cwd: dir, env: gitEnv, windowsHide: true });
   execFileSync('git', ['commit', '-m', 'init'], { cwd: dir, env: gitEnv, windowsHide: true });
 }

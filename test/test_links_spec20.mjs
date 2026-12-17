@@ -249,7 +249,7 @@ function initGitProj(name, projectId, extDeps = [], commitControl = true, target
     GIT_COMMITTER_NAME: 'Test',
     GIT_COMMITTER_EMAIL: 'test@example.com',
   };
-  execFileSync('git', ['init'], { cwd: dir, env: gitEnv, windowsHide: true });
+  execFileSync('git', ['init', '-b', 'worktree-fixture'], { cwd: dir, env: gitEnv, windowsHide: true });
   execFileSync('git', ['add', 'README.md'], { cwd: dir, env: gitEnv, windowsHide: true });
   execFileSync('git', ['commit', '-m', 'init'], { cwd: dir, env: gitEnv, windowsHide: true });
   fs.writeFileSync(path.join(dir, 'docs', 'production', 'production-control.json'), makeControl(projectId, extDeps));

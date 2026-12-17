@@ -181,7 +181,7 @@ try {
   await sleep(150);
   await b.shot(`${out}/ac30-manual.png`);
   R.ac30_headings = await J(b, `[...document.querySelectorAll('.ux-lk-manual h2')].map(h=>h.textContent)`);
-  assert.equal(R.ac30_headings.length, 7);
+  assert.equal(R.ac30_headings.length, 8); // 7 da SPEC-0020 + Sugestões (SPEC-0021)
 
   // AC-32: Ctrl+K acha Ligar projetos e Manual de ligações
   await b.goto(BASE + '/', 4000);

@@ -1,4 +1,10 @@
 import assert from 'assert';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { randomUUID } from 'crypto';
+import { fileURLToPath } from 'url';
+import { DatabaseSync } from 'node:sqlite';
 import { EventEmitter } from 'events';
 import { Writable } from 'stream';
 import { AppDb } from '../src/db.js';
@@ -12,7 +18,22 @@ console.log('=== Iniciando Bateria Completa de Testes de Aceite (Spec 001 a 005)
 
 // 1. Teste de Banco SQLite e Novas Colunas
 console.log('[1/8] Testando Banco SQLite, Worktrees, Stack e Commits Recentes...');
-const db = new AppDb();
+// Os testes rodam numa copia do banco do painel: nunca escrevem no banco real.
+const guidDir = path.join(os.tmpdir(), 'claude', randomUUID());
+const tmpDir = path.join(guidDir, 'desenv', 'utils', 'AppDevelopmentControl');
+fs.mkdirSync(tmpDir, { recursive: true });
+const realDbPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'app_development_control.db');
+const tmpDbPath = path.join(tmpDir, 'test.db');
+if (fs.existsSync(realDbPath)) {
+  const source = new DatabaseSync(realDbPath, { readOnly: true });
+  source.exec(`VACUUM INTO '${tmpDbPath.replaceAll("'", "''")}'`);
+  source.close();
+}
+const db = new AppDb(tmpDbPath);
+process.on('exit', () => {
+  try { db.close(); } catch {}
+  fs.rmSync(guidDir, { recursive: true, force: true });
+});
 assert(db.db !== null, 'Banco deve ser inicializado');
 const kpis = db.getKpis();
 assert(typeof kpis.totalProjects === 'number', 'KPI totalProjects deve ser numérico');
@@ -68,7 +89,7 @@ console.log(` -> OK: Dossiê gerado com ${doc.length} caracteres e formatado com
 
 // 6. Teste da Lógica da API REST (Mock In-Memory)
 console.log('\n[6/8] Testando Endpoints REST e Rotas da API...');
-const server = createServer();
+const server = createServer({ db, scanner: new ProjectScanner(db) });
 const requestListener = server.listeners('request')[0];
 
 class MockResponse extends Writable {
@@ -155,10 +176,11 @@ assert(killTaskStack.includes('Delphi'), `KillTask deve ser Delphi, obtido: ${ki
 const kyraStack = scanner.detectStack('c:\\desenv\\utils\\KyraFiles');
 assert(kyraStack.includes('C#') || kyraStack.includes('WinUI'), `KyraFiles deve ser C#/WinUI, obtido: ${kyraStack}`);
 
-// Metadados de Continuidade
-const kyraContext = scanner.extractAgentContext('c:\\desenv\\utils\\KyraFiles');
-assert(kyraContext.objective, 'KyraFiles deve ter objective em AGENT_CONTEXT.md');
-assert(kyraContext.current_phase, 'KyraFiles deve ter current_phase em AGENT_CONTEXT.md');
+// Metadados de Continuidade (fixture: o AGENT_CONTEXT.md de um projeto real muda sem aviso)
+fs.writeFileSync(path.join(tmpDir, 'AGENT_CONTEXT.md'), 'PROJECT        Fixture\nOBJECTIVE      Objetivo de teste\nCURRENT PHASE  Fase de teste\n');
+const fixtureContext = scanner.extractAgentContext(tmpDir);
+assert.strictEqual(fixtureContext.objective, 'Objetivo de teste');
+assert.strictEqual(fixtureContext.current_phase, 'Fase de teste');
 
 // Commits Recentes
 const killTaskCommits = db.getRecentCommits('KillTask', 5);

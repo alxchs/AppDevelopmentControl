@@ -29,7 +29,7 @@ export function linkKey(fromProject, kind, toProject) {
  * Normaliza um item de ligação (declarado no controle ou rascunho/gravado).
  * Nunca lança exceção; item malformado devolve { ok: false, reason }.
  */
-export function normalizeLink(raw, sourceProject = null) {
+export function normalizeLink(raw, sourceProject = null, opts = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ok: false, reason: 'item_not_object', raw };
   }
@@ -67,19 +67,37 @@ export function normalizeLink(raw, sourceProject = null) {
   const declaredAt = raw.declared_at ?? raw.created_at ?? null;
   const declaredBy = raw.declared_by ?? raw.created_by ?? null;
 
+  let evidence = null;
+  if (opts?.includeEvidence !== false) {
+    if (raw.evidence && typeof raw.evidence === 'object' && !Array.isArray(raw.evidence)) {
+      const level = typeof raw.evidence.level === 'string' && raw.evidence.level.trim()
+        ? raw.evidence.level.trim()
+        : null;
+      const proofs = Array.isArray(raw.evidence.proofs) ? raw.evidence.proofs : [];
+      if (level || proofs.length > 0) {
+        evidence = { level, proofs };
+      }
+    } else if (Array.isArray(raw.evidence) && raw.evidence.length > 0) {
+      evidence = { level: raw.evidence_level ? String(raw.evidence_level) : null, proofs: raw.evidence };
+    }
+  }
+
+  const link = {
+    link_key: linkKey(from, kind, to),
+    from,
+    to,
+    to_project_id: toProjectId,
+    kind,
+    strength,
+    note,
+    declared_at: declaredAt ? String(declaredAt) : null,
+    declared_by: declaredBy ? String(declaredBy) : null,
+  };
+  if (evidence) link.evidence = evidence;
+
   return {
     ok: true,
-    link: {
-      link_key: linkKey(from, kind, to),
-      from,
-      to,
-      to_project_id: toProjectId,
-      kind,
-      strength,
-      note,
-      declared_at: declaredAt ? String(declaredAt) : null,
-      declared_by: declaredBy ? String(declaredBy) : null,
-    },
+    link,
   };
 }
 
@@ -261,7 +279,7 @@ export function mergeLinks(declaradas = [], rascunhos = [], gravadas = [], proje
   }
 
   for (const { item, sourceProject, dirty } of flatDeclared) {
-    const norm = normalizeLink(item, sourceProject);
+    const norm = normalizeLink(item, sourceProject, { includeEvidence: false });
     if (!norm.ok) {
       problemas.push({
         type: 'malformed_link',
@@ -312,7 +330,7 @@ export function mergeLinks(declaradas = [], rascunhos = [], gravadas = [], proje
     }
 
     const written = writtenByKey.get(link.link_key);
-    declaredByKey.set(link.link_key, {
+    const mergedItem = {
       ...link,
       from: canonicalFrom,
       to: canonicalTo,
@@ -322,7 +340,11 @@ export function mergeLinks(declaradas = [], rascunhos = [], gravadas = [], proje
       written_by_panel: Boolean(written),
       written_at: written?.written_at || null,
       write_sha256: written?.write_sha256 || null,
-    });
+    };
+    if (written?.evidence) {
+      mergedItem.evidence = written.evidence;
+    }
+    declaredByKey.set(link.link_key, mergedItem);
   }
 
   const links = [...declaredByKey.values()];

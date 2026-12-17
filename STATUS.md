@@ -1,6 +1,11 @@
 # Status do Projeto — AppDevelopmentControl
 
 ## O que está PRONTO e FUNCIONANDO
+- **Sugestões de Ligações entre Projetos (SPEC-0021)** — EM VALIDAÇÃO (`agy/spec-0021-impl`, BE `1.8.0`, FE `1.11.0`, T0 a T12 concluídas; handoff em `docs/agents/handoffs/2026-12-09_0355_agy_spec-0021-sugestoes.md`):
+  - Detecção somente leitura e incremental (`src/link-detect.js`, `src/link-search.js`), persistência em SQLite (`src/db.js`), quadro puro (`buildBoard`), gancho pós-varredura e rotas `/api/link-suggestions*` sem CORS (`src/server.js`), seção Sugestões + mapa + aba do projeto + assistente preenchido + manual seção 8.
+  - **Itens abertos de desempenho (T11, `evidencia/spec21/perf.md`):** NFR-001 no portfólio real (`18,78%` / `5.368,84 ms` vs alvo `≤ 10%`), NFR-002 carga fria (`656,29 ms`) e 1ª troca de rota (`368,20 ms` vs `≤ 300 ms`), NFR-003 caso extremo `winmerge` (`5.446,55 ms` vs `≤ 3 s`).
+  - **AC-19 (`OBSERVED`):** 14 cartões no padrão (0 `name_only` visíveis); agrupamento de `Antigravity` (8 origens) aparece apenas com "mostrar menções por nome" ligado (`portfolio-real.md`).
+  - **NOT TESTED:** acesso real a partir de outro computador na LAN e taxa de aceite acumulada após semanas de uso.
 - **Versão BE/FE no Cabeçalho + Trava de Publicação (SPEC-0011)** — PRONTO PARA `/ship` (`feature/be-fe-version-badge`):
   - `BE v1.1.0` (`package.json` via `GET /api/status`) e `FE v1.1.0` (`public/js/version.js`) exibidos no cabeçalho junto à hora exata da última atualização (`Atualizado às HH:MM:SS`), com alerta âmbar se divergirem.
   - Trava `tools/check-version-bump.mjs` + `tools/publish.ps1` e comando `Publicar` no `AGENTS.md`: bloqueiam publicação sem bump de versão ou sem commit.
@@ -53,3 +58,19 @@
 ## DISCOVERY (07/12/2026, Claude / AGY — SPEC-0020)
 - As rotas antigas do painel (`src/server.js`) continuam com `Access-Control-Allow-Origin: *` e sem guarda de origem/loopback; rotas novas `/api/links*` já isolam isso, e o restante fica para spec própria.
 - O campo `external_dependencies` (usado pela SPEC-0020 no `production-control.json`) deve ser incluído na documentação do protocolo v2 em `~/.dev-method/producao/Protocolo_Controle_Producao_SPECS_v2.md` (fora do escopo desta branch).
+
+## DISCOVERY (09/12/2026, Claude / AGY — SPEC-0021)
+- No mapa de ligações (`public/js/links.js`), se a busca de `/api/link-suggestions` falhar com a caixa "Mostrar sugestões" marcada, nada avisa o usuário na tela.
+- O escâner (`src/scanner.js:60`) ignora `AppDevelopmentControl` e `ProjectsDashboard` e lista cópias órfãs (`AppDevelopmentControl-spec-*`) como projetos próprios.
+- Risco R-3: trechos de prova mascarados (≤ 160 chars) ficam visíveis pela LAN (decisão do Alexandre em 08/12/2026: pode aparecer).
+- Itens abertos de desempenho no T11 (`docs/specs/021-project-links-detection/evidencia/spec21/perf.md`): NFR-001 no portfólio real (`18,78%`, mediana `5.368,84 ms`), NFR-002 carga fria (`656,29 ms`) e 1ª troca (`368,20 ms`), e NFR-003 em `winmerge` (`5.446,55 ms`).
+- Flaky observado em cópia limpa no `test/test_version_spec11.mjs`: primeiro `npm test` logo após `cli-scan` falhou uma vez em "alteracao em src/ desde HEAD~1" e passou na repetição sem mudança.
+
+## 2026-12-17 · Integracao das worktrees (Claude)
+
+`[FEITO] integra-worktrees` · SPEC-0021 (codigo e auditorias), rascunhos da SPEC-0022, antiga SPEC-004 (agora SPEC-0023) e limpeza do Chrome headless reunidos na main.
+
+- CONFIRMED: `npm test` exit 0; `node tools/headless/spec21-suggestions.mjs` PASS; `node tools/headless/spec20-links.mjs` PASS em 3 de 3 depois do ajuste do Chrome; `Validar-Producao.ps1` OK.
+- Corrigido: assistente de sugestao abria sem projeto de origem se a lista de projetos ainda nao tinha chegado; mapa sem aviso quando as sugestoes falhavam; `npm test` gravava no banco real do painel (proposito do KillTask) e dependia do AGENT_CONTEXT do KyraFiles.
+- DISCOVERY: o banco real ainda guarda o proposito de teste gravado no KillTask; `spec20-links.mjs` falhou 1 vez em 147 (mapa lido durante o recarregamento) e passou nas repeticoes.
+- ITEM ABERTO: NFR-001/002/003 da SPEC-0021 (numeros em `docs/specs/021-project-links-detection/evidencia/spec21/perf.md`).

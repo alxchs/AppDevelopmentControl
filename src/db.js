@@ -196,6 +196,7 @@ export class AppDb {
     this.migrateActionsV3();
     this.initProductionTables();
     this.initLinksTable();
+    this.initLinkSuggestionTables();
   }
 
   // SPEC-0015: linha, impressao digital e corpo de cada pendencia; marcacoes "visto"/"nao e pendencia".
@@ -423,7 +424,90 @@ export class AppDb {
         insert_text TEXT,
         insert_start INTEGER,
         insert_end INTEGER,
-        undone_at TEXT
+        undone_at TEXT,
+        evidence_json TEXT,
+        evidence_level TEXT
+      );
+    `);
+    // SPEC-0021 T3: migracao idempotente para bancos criados na SPEC-0020
+    const existing = new Set(this.db.prepare('PRAGMA table_info(project_links)').all().map(c => c.name));
+    for (const [name, def] of [['evidence_json', 'TEXT'], ['evidence_level', 'TEXT']]) {
+      if (!existing.has(name)) this.db.exec(`ALTER TABLE project_links ADD COLUMN ${name} ${def}`);
+    }
+  }
+
+  // SPEC-0021 T3: tabelas derivadas (provas, cache de arquivos, execucoes) e tabelas do usuario (marcas, log, preferencias).
+  initLinkSuggestionTables() {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS link_evidence (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        origin_project TEXT NOT NULL,
+        target_project TEXT NOT NULL,
+        file_path TEXT NOT NULL,
+        line INTEGER NOT NULL DEFAULT 1,
+        level TEXT NOT NULL,
+        signal TEXT NOT NULL,
+        snippet TEXT NOT NULL DEFAULT '',
+        file_size INTEGER,
+        file_mtime_ms REAL,
+        detected_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_link_evidence_origin ON link_evidence(origin_project);
+      CREATE INDEX IF NOT EXISTS idx_link_evidence_signal ON link_evidence(signal);
+
+      CREATE TABLE IF NOT EXISTS link_search_files (
+        project_name TEXT NOT NULL,
+        file_path TEXT NOT NULL,
+        file_size INTEGER NOT NULL,
+        file_mtime_ms REAL NOT NULL,
+        PRIMARY KEY (project_name, file_path)
+      );
+
+      CREATE TABLE IF NOT EXISTS link_search_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_kind TEXT NOT NULL DEFAULT 'project',
+        project_name TEXT NOT NULL,
+        projects_scanned INTEGER NOT NULL DEFAULT 0,
+        files_read INTEGER NOT NULL DEFAULT 0,
+        files_cached INTEGER NOT NULL DEFAULT 0,
+        skipped_large INTEGER NOT NULL DEFAULT 0,
+        skipped_dirs INTEGER NOT NULL DEFAULT 0,
+        skipped_links INTEGER NOT NULL DEFAULT 0,
+        errors INTEGER NOT NULL DEFAULT 0,
+        duration_ms REAL NOT NULL DEFAULT 0,
+        full_rescan INTEGER NOT NULL DEFAULT 0,
+        portfolio_signature TEXT,
+        remotes_json TEXT,
+        ran_at TEXT NOT NULL,
+        UNIQUE(run_kind, project_name)
+      );
+
+      CREATE TABLE IF NOT EXISTS link_suggestion_marks (
+        mark_type TEXT NOT NULL CHECK (mark_type IN ('rejected', 'silenced')),
+        from_key TEXT NOT NULL DEFAULT '',
+        to_key TEXT NOT NULL,
+        from_project TEXT NOT NULL DEFAULT '',
+        to_project TEXT NOT NULL,
+        rejected_level TEXT,
+        reason TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (mark_type, from_key, to_key)
+      );
+
+      CREATE TABLE IF NOT EXISTS link_suggestion_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        decision TEXT NOT NULL CHECK (decision IN ('accepted', 'rejected', 'reopened')),
+        from_project TEXT NOT NULL,
+        to_project TEXT NOT NULL,
+        level TEXT NOT NULL,
+        reason TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS link_prefs (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       );
     `);
   }
@@ -441,6 +525,7 @@ export class AppDb {
     for (const tbl of ['production_imports', 'production_specs', 'production_events', 'production_issues']) {
       this.db.prepare(`DELETE FROM ${tbl} WHERE project_name NOT IN (${placeholders})`).run(...existingNames);
     }
+    this.purgeRemovedLinkProjects(existingNames);
   }
 
   clearNonCanonicalProjects(canonicalNames) {
@@ -1104,6 +1189,12 @@ export class AppDb {
     const projs = this.prepareCached('SELECT name, path, specs_source FROM projects ORDER BY name').all();
     const imps = this.prepareCached('SELECT project_name, project_id, status, control_path, external_links_json, links_dirty FROM production_imports').all();
     const impMap = new Map(imps.map(i => [i.project_name, i]));
+    const wts = this.prepareCached('SELECT project_name, name, path FROM project_worktrees ORDER BY name ASC').all();
+    const wtMap = new Map();
+    for (const w of wts) {
+      if (!wtMap.has(w.project_name)) wtMap.set(w.project_name, []);
+      wtMap.get(w.project_name).push({ name: w.name, path: w.path });
+    }
     const projetos = projs.map(p => {
       const imp = impMap.get(p.name);
       return {
@@ -1111,6 +1202,7 @@ export class AppDb {
         prod_status: imp?.status || 'absent',
         project_id: imp?.project_id || null,
         control_path: imp?.control_path || null,
+        worktrees: wtMap.get(p.name) || [],
       };
     });
 
@@ -1135,6 +1227,20 @@ export class AppDb {
     const rascunhos = [];
     const gravadas = [];
     for (const r of rows) {
+      let evidence = null;
+      if (r.evidence_json) {
+        try {
+          const parsedEv = JSON.parse(r.evidence_json);
+          if (parsedEv && typeof parsedEv === 'object') {
+            evidence = Array.isArray(parsedEv)
+              ? { level: r.evidence_level || null, proofs: parsedEv }
+              : {
+                  level: r.evidence_level || parsedEv.level || null,
+                  proofs: Array.isArray(parsedEv.proofs) ? parsedEv.proofs : [],
+                };
+          }
+        } catch (e) { /* json invalido ignorado */ }
+      }
       const item = {
         link_key: r.link_key,
         from: r.from_project,
@@ -1151,6 +1257,7 @@ export class AppDb {
         insert_start: r.insert_start ?? null,
         insert_end: r.insert_end ?? null,
       };
+      if (evidence) item.evidence = evidence;
       if (r.status === 'draft') rascunhos.push(item);
       else if (r.status === 'written') gravadas.push(item);
     }
@@ -1161,9 +1268,11 @@ export class AppDb {
   createLinkDraft(link) {
     const now = link.declared_at || new Date().toISOString();
     const by = link.declared_by || 'Alexandre (via AppDevelopmentControl)';
+    const evJson = link.evidence ? JSON.stringify(link.evidence) : (link.evidence_json || null);
+    const evLevel = link.evidence?.level || link.evidence_level || null;
     this.prepareCached(`
-      INSERT INTO project_links (link_key, from_project, to_project, to_project_id, kind, strength, note, status, created_at, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)
+      INSERT INTO project_links (link_key, from_project, to_project, to_project_id, kind, strength, note, status, created_at, created_by, evidence_json, evidence_level)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?)
       ON CONFLICT(link_key) DO UPDATE SET
         from_project = excluded.from_project,
         to_project = excluded.to_project,
@@ -1174,8 +1283,10 @@ export class AppDb {
         status = 'draft',
         created_at = excluded.created_at,
         created_by = excluded.created_by,
-        undone_at = NULL
-    `).run(link.link_key, link.from, link.to, link.to_project_id || null, link.kind, link.strength || null, link.note || '', now, by);
+        undone_at = NULL,
+        evidence_json = excluded.evidence_json,
+        evidence_level = excluded.evidence_level
+    `).run(link.link_key, link.from, link.to, link.to_project_id || null, link.kind, link.strength || null, link.note || '', now, by, evJson, evLevel);
     return this.getLinkRecord(link.link_key);
   }
 
@@ -1191,9 +1302,11 @@ export class AppDb {
   markLinkWritten(link, meta = {}) {
     const now = meta.writtenAt || new Date().toISOString();
     const by = link.declared_by || 'Alexandre (via AppDevelopmentControl)';
+    const evJson = link.evidence ? JSON.stringify(link.evidence) : (meta.evidenceJson || null);
+    const evLevel = link.evidence?.level || meta.evidenceLevel || null;
     this.prepareCached(`
-      INSERT INTO project_links (link_key, from_project, to_project, to_project_id, kind, strength, note, status, created_at, created_by, written_at, write_sha256, insert_text, insert_start, insert_end, undone_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'written', ?, ?, ?, ?, ?, ?, ?, NULL)
+      INSERT INTO project_links (link_key, from_project, to_project, to_project_id, kind, strength, note, status, created_at, created_by, written_at, write_sha256, insert_text, insert_start, insert_end, undone_at, evidence_json, evidence_level)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'written', ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
       ON CONFLICT(link_key) DO UPDATE SET
         status = 'written',
         written_at = excluded.written_at,
@@ -1201,10 +1314,13 @@ export class AppDb {
         insert_text = excluded.insert_text,
         insert_start = excluded.insert_start,
         insert_end = excluded.insert_end,
-        undone_at = NULL
+        undone_at = NULL,
+        evidence_json = COALESCE(excluded.evidence_json, project_links.evidence_json),
+        evidence_level = COALESCE(excluded.evidence_level, project_links.evidence_level)
     `).run(
       link.link_key, link.from, link.to, link.to_project_id || null, link.kind, link.strength || null, link.note || '',
-      link.declared_at || now, by, now, meta.sha256 || null, meta.insertText || null, meta.insertStart ?? null, meta.insertEnd ?? null
+      link.declared_at || now, by, now, meta.sha256 || null, meta.insertText || null, meta.insertStart ?? null, meta.insertEnd ?? null,
+      evJson, evLevel
     );
     // Atualiza external_links_json e links_dirty imediatamente sem esperar nova varredura (D-8)
     const imp = this.prepareCached('SELECT external_links_json FROM production_imports WHERE project_name = ?').get(link.from);
@@ -1241,5 +1357,454 @@ export class AppDb {
       }
     }
     return this.getLinkRecord(key);
+  }
+
+  // === SPEC-0021 T3: Persistir provas, cache, marcas do usuario, log e preferencias ===
+
+  _inTransaction(fn) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const res = fn();
+      this.db.exec('COMMIT');
+      return res;
+    } catch (e) {
+      try { this.db.exec('ROLLBACK'); } catch {}
+      throw e;
+    }
+  }
+
+  getPortfolioSignature() {
+    const row = this.prepareCached(
+      "SELECT portfolio_signature FROM link_search_runs WHERE run_kind = 'summary' AND project_name = '__portfolio__'"
+    ).get();
+    return row?.portfolio_signature || null;
+  }
+
+  setPortfolioSignature(sig, ranAt = new Date().toISOString()) {
+    this.prepareCached(`
+      INSERT INTO link_search_runs (run_kind, project_name, portfolio_signature, ran_at)
+      VALUES ('summary', '__portfolio__', ?, ?)
+      ON CONFLICT(run_kind, project_name) DO UPDATE SET
+        portfolio_signature = excluded.portfolio_signature,
+        ran_at = excluded.ran_at
+    `).run(sig || null, ranAt);
+  }
+
+  getCachedFiles(projectName) {
+    const rows = this.prepareCached(
+      'SELECT file_path, file_size, file_mtime_ms FROM link_search_files WHERE project_name = ?'
+    ).all(projectName);
+    const map = new Map();
+    for (const r of rows) {
+      map.set(r.file_path, { size: r.file_size, mtimeMs: r.file_mtime_ms });
+    }
+    return map;
+  }
+
+  getProjectEvidence(projectName) {
+    return this.prepareCached(`
+      SELECT origin_project AS origin, target_project AS target, file_path AS file, line, level, signal, snippet
+      FROM link_evidence
+      WHERE origin_project = ? AND signal <> 'git-remote'
+      ORDER BY id ASC
+    `).all(projectName);
+  }
+
+  getProjectRemotes(projectName) {
+    const row = this.prepareCached(
+      "SELECT remotes_json FROM link_search_runs WHERE run_kind = 'project' AND project_name = ?"
+    ).get(projectName);
+    if (!row?.remotes_json) return [];
+    try {
+      const parsed = JSON.parse(row.remotes_json);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  saveProjectSearch(projectName, { files = new Map(), evidence = [], remotes = [], stats = {} } = {}) {
+    const now = new Date().toISOString();
+    const fileEntries = files instanceof Map ? [...files.entries()] : Object.entries(files || {});
+    const fileLookup = new Map(fileEntries);
+
+    this._inTransaction(() => {
+      this.prepareCached("DELETE FROM link_evidence WHERE origin_project = ? AND signal <> 'git-remote'").run(projectName);
+      const insEv = this.prepareCached(`
+        INSERT INTO link_evidence (
+          origin_project, target_project, file_path, line, level, signal, snippet, file_size, file_mtime_ms, detected_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const ev of evidence || []) {
+        if (!ev || ev.signal === 'git-remote') continue;
+        const fInfo = fileLookup.get(ev.file);
+        insEv.run(
+          ev.origin || projectName,
+          ev.target,
+          ev.file,
+          ev.line ?? 1,
+          ev.level,
+          ev.signal,
+          ev.snippet || '',
+          fInfo?.size ?? null,
+          fInfo?.mtimeMs ?? null,
+          now
+        );
+      }
+
+      this.prepareCached('DELETE FROM link_search_files WHERE project_name = ?').run(projectName);
+      const insFile = this.prepareCached(
+        'INSERT INTO link_search_files (project_name, file_path, file_size, file_mtime_ms) VALUES (?, ?, ?, ?)'
+      );
+      for (const [fileRel, info] of fileEntries) {
+        if (!info) continue;
+        insFile.run(projectName, fileRel, info.size ?? 0, info.mtimeMs ?? 0);
+      }
+
+      this.prepareCached(`
+        INSERT INTO link_search_runs (
+          run_kind, project_name, files_read, files_cached, skipped_large, skipped_dirs, skipped_links,
+          errors, duration_ms, remotes_json, ran_at
+        ) VALUES ('project', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(run_kind, project_name) DO UPDATE SET
+          files_read = excluded.files_read,
+          files_cached = excluded.files_cached,
+          skipped_large = excluded.skipped_large,
+          skipped_dirs = excluded.skipped_dirs,
+          skipped_links = excluded.skipped_links,
+          errors = excluded.errors,
+          duration_ms = excluded.duration_ms,
+          remotes_json = excluded.remotes_json,
+          ran_at = excluded.ran_at
+      `).run(
+        projectName,
+        stats.filesRead ?? 0,
+        stats.filesCached ?? 0,
+        stats.skippedLarge ?? 0,
+        stats.skippedDirs ?? 0,
+        stats.skippedLinks ?? 0,
+        stats.errors ?? 0,
+        stats.durationMs ?? 0,
+        JSON.stringify(remotes || []),
+        now
+      );
+    });
+  }
+
+  saveRemoteEvidence(list = []) {
+    const now = new Date().toISOString();
+    this._inTransaction(() => {
+      this.prepareCached("DELETE FROM link_evidence WHERE signal = 'git-remote'").run();
+      const insEv = this.prepareCached(`
+        INSERT INTO link_evidence (
+          origin_project, target_project, file_path, line, level, signal, snippet, file_size, file_mtime_ms, detected_at
+        ) VALUES (?, ?, ?, ?, ?, 'git-remote', ?, NULL, NULL, ?)
+      `);
+      for (const ev of list || []) {
+        if (!ev) continue;
+        insEv.run(
+          ev.origin,
+          ev.target,
+          ev.file || '.git/config',
+          ev.line ?? 1,
+          ev.level || 'cited_in_doc',
+          ev.snippet || '',
+          now
+        );
+      }
+    });
+  }
+
+  getAllLinkEvidence() {
+    return this.prepareCached(`
+      SELECT origin_project AS origin, target_project AS target, file_path AS file, line, level, signal, snippet
+      FROM link_evidence
+      ORDER BY id ASC
+    `).all();
+  }
+
+  getPairLinkEvidence(fromProject, toProject) {
+    const fromLow = String(fromProject || '').trim().toLowerCase();
+    const toLow = String(toProject || '').trim().toLowerCase();
+    const rows = this.prepareCached(`
+      SELECT origin_project AS origin, target_project AS target, file_path AS file, line, level, signal, snippet
+      FROM link_evidence
+      ORDER BY CASE level WHEN 'confirmed_in_code' THEN 3 WHEN 'cited_in_doc' THEN 2 WHEN 'name_only' THEN 1 ELSE 0 END DESC,
+        file_path ASC, line ASC
+    `).all();
+    return rows.filter(
+      (r) => String(r.origin || '').trim().toLowerCase() === fromLow
+        && String(r.target || '').trim().toLowerCase() === toLow,
+    );
+  }
+
+  saveLinkSearchSummary(summary = {}) {
+    const now = summary.ranAt || new Date().toISOString();
+    this.prepareCached(`
+      INSERT INTO link_search_runs (
+        run_kind, project_name, projects_scanned, files_read, files_cached,
+        skipped_large, skipped_dirs, skipped_links, errors, duration_ms, full_rescan,
+        portfolio_signature, ran_at
+      ) VALUES ('summary', '__portfolio__', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(run_kind, project_name) DO UPDATE SET
+        projects_scanned = excluded.projects_scanned,
+        files_read = excluded.files_read,
+        files_cached = excluded.files_cached,
+        skipped_large = excluded.skipped_large,
+        skipped_dirs = excluded.skipped_dirs,
+        skipped_links = excluded.skipped_links,
+        errors = excluded.errors,
+        duration_ms = excluded.duration_ms,
+        full_rescan = excluded.full_rescan,
+        portfolio_signature = COALESCE(excluded.portfolio_signature, link_search_runs.portfolio_signature),
+        ran_at = excluded.ran_at
+    `).run(
+      summary.projectsScanned ?? 0,
+      summary.filesRead ?? 0,
+      summary.filesCached ?? 0,
+      summary.skippedLarge ?? 0,
+      summary.skippedDirs ?? 0,
+      summary.skippedLinks ?? 0,
+      summary.errors ?? 0,
+      summary.durationMs ?? 0,
+      summary.fullRescan ? 1 : 0,
+      summary.portfolioSignature || null,
+      now
+    );
+  }
+
+  getLastLinkSearchSummary() {
+    const sum = this.prepareCached(
+      "SELECT * FROM link_search_runs WHERE run_kind = 'summary' AND project_name = '__portfolio__'"
+    ).get();
+    const perProject = this.prepareCached(`
+      SELECT project_name AS project, files_read AS filesRead, files_cached AS filesCached,
+             skipped_large AS skippedLarge, skipped_dirs AS skippedDirs, skipped_links AS skippedLinks,
+             errors, duration_ms AS durationMs, ran_at AS ranAt
+      FROM link_search_runs
+      WHERE run_kind = 'project'
+      ORDER BY project_name ASC
+    `).all();
+    if (!sum && perProject.length === 0) return null;
+    if (sum) {
+      return {
+        ranAt: sum.ran_at,
+        projectsScanned: sum.projects_scanned,
+        filesRead: sum.files_read,
+        filesCached: sum.files_cached,
+        skippedLarge: sum.skipped_large,
+        skippedDirs: sum.skipped_dirs,
+        skippedLinks: sum.skipped_links,
+        errors: sum.errors,
+        durationMs: sum.duration_ms,
+        fullRescan: Boolean(sum.full_rescan),
+        portfolioSignature: sum.portfolio_signature || null,
+        perProject,
+      };
+    }
+    return {
+      ranAt: perProject[0].ranAt,
+      projectsScanned: perProject.length,
+      filesRead: perProject.reduce((s, r) => s + r.filesRead, 0),
+      filesCached: perProject.reduce((s, r) => s + r.filesCached, 0),
+      skippedLarge: perProject.reduce((s, r) => s + r.skippedLarge, 0),
+      skippedDirs: perProject.reduce((s, r) => s + r.skippedDirs, 0),
+      skippedLinks: perProject.reduce((s, r) => s + r.skippedLinks, 0),
+      errors: perProject.reduce((s, r) => s + r.errors, 0),
+      durationMs: +perProject.reduce((s, r) => s + r.durationMs, 0).toFixed(2),
+      fullRescan: false,
+      portfolioSignature: null,
+      perProject,
+    };
+  }
+
+  // Remove apenas tabelas derivadas de projetos ausentes; NUNCA toca marcas, log ou preferencias do usuario.
+  purgeRemovedLinkProjects(activeNames = []) {
+    const names = [...new Set((activeNames || []).filter(Boolean))];
+    this._inTransaction(() => {
+      if (names.length === 0) {
+        this.db.exec('DELETE FROM link_evidence');
+        this.db.exec('DELETE FROM link_search_files');
+        this.db.exec("DELETE FROM link_search_runs WHERE run_kind = 'project'");
+        return;
+      }
+      const placeholders = names.map(() => '?').join(',');
+      this.db.prepare(
+        `DELETE FROM link_evidence WHERE origin_project NOT IN (${placeholders}) OR target_project NOT IN (${placeholders})`
+      ).run(...names, ...names);
+      this.db.prepare(`DELETE FROM link_search_files WHERE project_name NOT IN (${placeholders})`).run(...names);
+      this.db.prepare(
+        `DELETE FROM link_search_runs WHERE run_kind = 'project' AND project_name NOT IN (${placeholders})`
+      ).run(...names);
+    });
+  }
+
+  getLinkSearchRepo() {
+    return {
+      getPortfolioSignature: () => this.getPortfolioSignature(),
+      setPortfolioSignature: (sig) => this.setPortfolioSignature(sig),
+      getCachedFiles: (name) => this.getCachedFiles(name),
+      getProjectEvidence: (name) => this.getProjectEvidence(name),
+      getProjectRemotes: (name) => this.getProjectRemotes(name),
+      saveProjectSearch: (name, payload) => this.saveProjectSearch(name, payload),
+      saveRemoteEvidence: (list) => this.saveRemoteEvidence(list),
+      getAllEvidence: () => this.getAllLinkEvidence(),
+      purgeRemovedProjects: (names) => this.purgeRemovedLinkProjects(names),
+      saveSearchSummary: (summary) => this.saveLinkSearchSummary(summary),
+    };
+  }
+
+  rejectLinkSuggestion({ from, to, level, reason = '' }) {
+    const now = new Date().toISOString();
+    const fromKey = String(from || '').trim().toLowerCase();
+    const toKey = String(to || '').trim().toLowerCase();
+    const cleanReason = String(reason || '').trim();
+    this._inTransaction(() => {
+      this.prepareCached(`
+        INSERT INTO link_suggestion_marks (mark_type, from_key, to_key, from_project, to_project, rejected_level, reason, created_at)
+        VALUES ('rejected', ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(mark_type, from_key, to_key) DO UPDATE SET
+          from_project = excluded.from_project,
+          to_project = excluded.to_project,
+          rejected_level = excluded.rejected_level,
+          reason = excluded.reason,
+          created_at = excluded.created_at
+      `).run(fromKey, toKey, from, to, level, cleanReason, now);
+
+      this.prepareCached(`
+        INSERT INTO link_suggestion_log (decision, from_project, to_project, level, reason, created_at)
+        VALUES ('rejected', ?, ?, ?, ?, ?)
+      `).run(from, to, level, cleanReason, now);
+    });
+  }
+
+  reopenLinkSuggestion({ from, to, level = null }) {
+    const now = new Date().toISOString();
+    const fromKey = String(from || '').trim().toLowerCase();
+    const toKey = String(to || '').trim().toLowerCase();
+    return this._inTransaction(() => {
+      const existing = this.prepareCached(
+        "SELECT from_project, to_project, rejected_level FROM link_suggestion_marks WHERE mark_type = 'rejected' AND from_key = ? AND to_key = ?"
+      ).get(fromKey, toKey);
+      if (!existing) return { reopened: false };
+
+      this.prepareCached(
+        "DELETE FROM link_suggestion_marks WHERE mark_type = 'rejected' AND from_key = ? AND to_key = ?"
+      ).run(fromKey, toKey);
+
+      this.prepareCached(`
+        INSERT INTO link_suggestion_log (decision, from_project, to_project, level, reason, created_at)
+        VALUES ('reopened', ?, ?, ?, '', ?)
+      `).run(existing.from_project || from, existing.to_project || to, level || existing.rejected_level || 'name_only', now);
+
+      return { reopened: true };
+    });
+  }
+
+  getRejectedLinkSuggestions() {
+    return this.prepareCached(`
+      SELECT from_project AS "from", to_project AS "to", rejected_level AS level, reason, created_at
+      FROM link_suggestion_marks
+      WHERE mark_type = 'rejected'
+      ORDER BY created_at DESC
+    `).all();
+  }
+
+  silenceLinkTarget(projectName) {
+    const now = new Date().toISOString();
+    const clean = String(projectName || '').trim();
+    const toKey = clean.toLowerCase();
+    this.prepareCached(`
+      INSERT INTO link_suggestion_marks (mark_type, from_key, to_key, from_project, to_project, rejected_level, reason, created_at)
+      VALUES ('silenced', '', ?, '', ?, NULL, '', ?)
+      ON CONFLICT(mark_type, from_key, to_key) DO UPDATE SET
+        to_project = excluded.to_project,
+        created_at = excluded.created_at
+    `).run(toKey, clean, now);
+  }
+
+  unsilenceLinkTarget(projectName) {
+    const toKey = String(projectName || '').trim().toLowerCase();
+    const info = this.prepareCached(
+      "DELETE FROM link_suggestion_marks WHERE mark_type = 'silenced' AND from_key = '' AND to_key = ?"
+    ).run(toKey);
+    return { unsilenced: info.changes > 0 };
+  }
+
+  getSilencedLinkTargets() {
+    return this.prepareCached(`
+      SELECT to_project AS project, created_at
+      FROM link_suggestion_marks
+      WHERE mark_type = 'silenced'
+      ORDER BY created_at DESC
+    `).all();
+  }
+
+  getLinkPref(key, defaultValue = null) {
+    const row = this.prepareCached('SELECT value_json FROM link_prefs WHERE key = ?').get(key);
+    if (!row) return defaultValue;
+    try {
+      return JSON.parse(row.value_json);
+    } catch {
+      return defaultValue;
+    }
+  }
+
+  setLinkPref(key, value) {
+    const now = new Date().toISOString();
+    this.prepareCached(`
+      INSERT INTO link_prefs (key, value_json, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET
+        value_json = excluded.value_json,
+        updated_at = excluded.updated_at
+    `).run(key, JSON.stringify(value), now);
+    return value;
+  }
+
+  getAllLinkPrefs() {
+    const prefs = { show_name_mentions: false };
+    const rows = this.prepareCached('SELECT key, value_json FROM link_prefs').all();
+    for (const r of rows) {
+      try {
+        prefs[r.key] = JSON.parse(r.value_json);
+      } catch {}
+    }
+    return prefs;
+  }
+
+  appendLinkSuggestionLog({ decision, from, to, level, reason = '', createdAt = new Date().toISOString() }) {
+    this.prepareCached(`
+      INSERT INTO link_suggestion_log (decision, from_project, to_project, level, reason, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(decision, from, to, level, String(reason || ''), createdAt);
+  }
+
+  getLinkSuggestionAcceptanceRates() {
+    const rows = this.prepareCached(
+      'SELECT decision, from_project, to_project, level FROM link_suggestion_log ORDER BY id ASC'
+    ).all();
+    const latestByPair = new Map();
+    for (const r of rows) {
+      const pairKey = `${String(r.from_project || '').toLowerCase()}\0${String(r.to_project || '').toLowerCase()}`;
+      latestByPair.set(pairKey, r);
+    }
+    const byLevel = {
+      confirmed_in_code: { accepted: 0, rejected: 0, decided: 0 },
+      cited_in_doc: { accepted: 0, rejected: 0, decided: 0 },
+      name_only: { accepted: 0, rejected: 0, decided: 0 },
+    };
+    for (const r of latestByPair.values()) {
+      const bucket = byLevel[r.level];
+      if (!bucket) continue;
+      if (r.decision === 'accepted') {
+        bucket.accepted++;
+        bucket.decided++;
+      } else if (r.decision === 'rejected') {
+        bucket.rejected++;
+        bucket.decided++;
+      }
+    }
+    return { byLevel, totalEvents: rows.length };
   }
 }

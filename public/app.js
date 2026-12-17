@@ -51,6 +51,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     { id: 'new', label: 'Novo projeto', keywords: 'adicionar pasta registrar', run: () => document.getElementById('btn-add-project').click() },
     { id: 'inbox', label: 'Abrir caixa de entrada', keywords: 'esperando voce pendencias', run: () => { location.hash = '#/inbox'; } },
     { id: 'links', label: 'Ligar projetos', keywords: 'ligar ligacao dependencia mapa projetos', run: () => { location.hash = '#/links'; } },
+    { id: 'links-suggestions', label: 'Sugestões de ligações', keywords: 'sugestoes automatico ligar projetos', run: () => { location.hash = '#/links'; } },
     { id: 'links-manual', label: 'Manual de ligações', keywords: 'manual ajuda como ligar projetos', run: () => { location.hash = '#/links/manual'; } },
     { id: 'radar', label: 'Ver radar do portfólio', keywords: 'grafico bolhas', run: () => { location.hash = '#/'; setViewMode('radar'); } },
     { id: 'timeline', label: 'Ver linha do tempo do portfólio', keywords: 'calendario ritmo commits', run: () => { location.hash = '#/'; setViewMode('timeline'); } },
@@ -1105,7 +1106,7 @@ async function handleSavePurpose() {
 // Sincronizar (Scan real em /api/scan)
 async function handleRescan() {
   const icon = document.getElementById('rescan-icon');
-  icon.classList.add('animate-spin');
+  icon?.classList.add('animate-spin');
   try {
     const result = await api.scanAll();
     const secs = result.durationMs ? ` em ${(result.durationMs / 1000).toFixed(1)}s` : '';
@@ -1114,7 +1115,7 @@ async function handleRescan() {
   } catch (e) {
     showToast(`Erro na sincronização: ${e.message}`, 'warning');
   } finally {
-    icon.classList.remove('animate-spin');
+    icon?.classList.remove('animate-spin');
   }
 }
 

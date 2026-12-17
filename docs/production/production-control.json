@@ -8,20 +8,20 @@
     "status": "active",
     "migration_status": "migrated",
     "baseline_at": "2026-11-13T10:00:00-03:00",
-    "last_updated_at": "2026-12-07T20:50:00-03:00",
+    "last_updated_at": "2026-12-17T21:00:00-03:00",
     "last_updated_by": "Claude"
   },
   "summary": {
-    "spec_count": 20,
+    "spec_count": 23,
     "task_count": null,
     "status_counts": {
       "completed": 15,
-      "in_validation": 5,
-      "not_started": 0
+      "in_validation": 6,
+      "not_started": 2
     },
-    "total_points": 103,
+    "total_points": 121,
     "completed_points_equivalent": 74,
-    "remaining_points": 29,
+    "remaining_points": 47,
     "original_estimate_hours": 42,
     "current_estimate_hours": 42,
     "actual_hours": null,
@@ -1217,6 +1217,203 @@
         "docs/specs/020-project-links/tasks.md"
       ],
       "migration_status": "native_v2"
+    },
+    {
+      "id": "SPEC-0021",
+      "legacy_ids": [],
+      "title": "Sugestoes de ligacoes entre projetos (deteccao automatica por niveis de prova)",
+      "type": "feature",
+      "state": "in_validation",
+      "category": "em_andamento",
+      "priority": null,
+      "owner": "AGY",
+      "points": 5,
+      "points_confidence": "medium",
+      "points_justification": "Peso 5: reaproveita assistente, mapa e gravacao da SPEC-0020; o novo e a busca incremental por niveis de prova, a recusa com memoria, o agrupamento de ferramenta comum e a tela de sugestoes.",
+      "hours": {
+        "original": null,
+        "current": null,
+        "actual": null,
+        "remaining": null,
+        "actual_method": null,
+        "note": "horas nao estimadas"
+      },
+      "progress": {
+        "development": 100,
+        "test_validation": 90,
+        "integration": 100,
+        "documentation": 100,
+        "overall_rule": "media simples das 4 dimensoes"
+      },
+      "progress_note": "Auditada pela Claude e integrada na main em 17/12/2026 (BE 1.8.0, FE 1.11.0). Falta decisao do Alexandre sobre os requisitos de desempenho nao atendidos no portfolio real: NFR-001 18,78% (meta 10%), NFR-002 656 ms na carga fria (meta 300 ms), NFR-003 5,4 s no maior projeto (meta 3 s). NOT TESTED: outro computador da rede.",
+      "evidence": [
+        {
+          "kind": "doc",
+          "ref": "docs/specs/021-project-links-detection/spec.md",
+          "note": "rascunho da Claude, 07/12/2026"
+        },
+        {
+          "kind": "doc",
+          "ref": "docs/specs/021-project-links-detection/levantamento.md",
+          "note": "medicao dos sinais nos 33 projetos"
+        },
+        {
+          "kind": "doc",
+          "ref": "docs/specs/021-project-links-detection/plan.md",
+          "note": "aprovado, atualizado com decisoes D-2 e D-6 e confirmacao de juncao no T2"
+        },
+        {
+          "kind": "doc",
+          "ref": "docs/specs/021-project-links-detection/tasks.md",
+          "note": "T0 a T12 concluidos"
+        },
+        {
+          "kind": "doc",
+          "ref": "docs/manual-ligacoes.md",
+          "note": "T10 secao 8 Sugestoes automaticas (niveis com exemplos, recusar, agrupar, silenciar, O que o painel examinou) sem json/endpoint"
+        },
+        {
+          "kind": "doc",
+          "ref": "docs/specs/021-project-links-detection/evidencia/spec21/baseline.md",
+          "note": "T0 medido (938e769) e revisado com dados reais da Claude"
+        },
+        {
+          "kind": "test",
+          "ref": "test/test_suggestions_spec21.mjs",
+          "note": "T1 nucleo puro, T2 busca com cache, T3 persistencia SQLite, T4 buildBoard e T9 renderLinksSvg com sugestoes verdes"
+        },
+        {
+          "kind": "test",
+          "ref": "test/test_suggestions_server_spec21.mjs",
+          "note": "T5 (98f0642 + c46f11e), T6 (isolamento) e T10 (manual 8 secoes em ordem sem jargao, ajuda <= 3 linhas, niveis e Ctrl+K acha sugestoes) verdes"
+        },
+        {
+          "kind": "test",
+          "ref": "tools/headless/spec21-suggestions.mjs",
+          "note": "T7 + T8 + T9 + T10 (ajuda <= 3 linhas, manual com 8 secoes e Ctrl+K) no Chrome headless (ocean/linen)"
+        },
+        {
+          "kind": "doc",
+          "ref": "docs/specs/021-project-links-detection/evidencia/spec21/headless-suggestions-t7.json",
+          "note": "Capturas T7+T8+T9 (ocean, cartoes, linen, 400px, assistente, detalhe, aba do projeto, mapa com sugestoes) e relatorio JSON"
+        },
+        {
+          "kind": "doc",
+          "ref": "docs/specs/021-project-links-detection/evidencia/spec21/perf.md",
+          "note": "T11 medicao NFR-001/002/003 (fixture 30, escala 100/500 com Chrome headless, portfolio real somente leitura) e itens abertos"
+        },
+        {
+          "kind": "doc",
+          "ref": "docs/specs/021-project-links-detection/evidencia/spec21/portfolio-real.md",
+          "note": "T11 AC-19 somente leitura em c:\\desenv\\utils (14 cartoes no padrao, 0 name_only visiveis, common_tool Antigravity com 8 origens ao exibir nomes) vs levantamento.md"
+        },
+        {
+          "kind": "doc",
+          "ref": "docs/agents/handoffs/2026-12-09_0355_agy_spec-0021-sugestoes.md",
+          "note": "T12 handoff final por AC, itens abertos de NFR, NOT TESTED e DISCOVERY"
+        }
+      ],
+      "acceptance_summary": "T0-T12 concluidos em agy/spec-0021-impl (BE 1.8.0, FE 1.11.0). ACs funcionais e seguranca CONFIRMED; AC-19 OBSERVED; NFR-001 real (18,78%), NFR-002 carga fria (656,29 ms) / 1a troca (368,20 ms) e NFR-003 extremo winmerge (5.446,55 ms) em ITEM ABERTO; LAN fisica e taxa multi-semana NOT TESTED.",
+      "blockers": [],
+      "dependencies": [
+        "SPEC-0020"
+      ],
+      "source_files": [
+        "docs/specs/021-project-links-detection/spec.md",
+        "docs/specs/021-project-links-detection/plan.md",
+        "docs/specs/021-project-links-detection/tasks.md"
+      ],
+      "migration_status": "native_v2"
+    },
+    {
+      "id": "SPEC-0022",
+      "legacy_ids": [],
+      "title": "Diretorio base dinamico e pastas monitoradas configuraveis",
+      "type": "feature",
+      "state": "not_started",
+      "category": "fila",
+      "priority": null,
+      "owner": "AGY",
+      "points": 5,
+      "points_confidence": "high",
+      "points_justification": "Peso 5: fallback automatico na pasta pai, configuracao via env/SQLite/UI, protecao de purpose_override, desambiguacao de nomes repetidos e guarda de rotas.",
+      "hours": {
+        "original": null,
+        "current": null,
+        "actual": null,
+        "remaining": null,
+        "actual_method": null,
+        "note": "horas nao estimadas"
+      },
+      "progress": {
+        "development": 0,
+        "test_validation": 0,
+        "integration": 0,
+        "documentation": 40,
+        "overall_rule": "media simples das 4 dimensoes"
+      },
+      "progress_note": "spec.md, plan.md e tasks.md revisados apos auditoria da Claude em 08/12/2026 (5 pts); aguarda aprovacao do Alexandre.",
+      "evidence": [
+        {
+          "kind": "doc",
+          "ref": "docs/specs/022-configurable-base-dir/spec.md",
+          "note": "rascunho da AGY, 07/12/2026"
+        }
+      ],
+      "blockers": [],
+      "dependencies": [],
+      "source_files": [
+        "docs/specs/022-configurable-base-dir/spec.md",
+        "docs/specs/022-configurable-base-dir/plan.md",
+        "docs/specs/022-configurable-base-dir/tasks.md"
+      ],
+      "migration_status": "native_v2"
+    },
+    {
+      "id": "SPEC-0023",
+      "legacy_ids": [
+        "SPEC-004 (branch claude/spec-004-filtros-facetados)"
+      ],
+      "title": "Filtros facetados, busca com operadores e visoes salvas",
+      "type": "feature",
+      "state": "not_started",
+      "category": "fila",
+      "priority": null,
+      "owner": "Claude",
+      "points": 8,
+      "points_confidence": "low",
+      "points_justification": "Peso 8 estimado na integracao de 17/12/2026: 9 tarefas (nucleo de filtros, operadores, facetas, UI, visoes salvas, URL e exportacao).",
+      "hours": {
+        "original": null,
+        "current": null,
+        "actual": null,
+        "remaining": null,
+        "actual_method": null,
+        "note": "horas nao estimadas"
+      },
+      "progress": {
+        "development": 0,
+        "test_validation": 0,
+        "integration": 0,
+        "documentation": 40,
+        "overall_rule": "media simples das 4 dimensoes"
+      },
+      "progress_note": "Rascunho de 06/11/2026, aprovado pelo Alexandre contra a interface antiga e nunca implementado. Revisar contra a interface atual (SPEC-0012 a 0020) e reaprovar antes de executar.",
+      "evidence": [
+        {
+          "kind": "doc",
+          "ref": "docs/specs/023-faceted-filters-and-saved-views/spec.md",
+          "note": "trazido da antiga branch spec-004; renumerado porque 0004 ja e outra spec"
+        }
+      ],
+      "blockers": [],
+      "dependencies": [],
+      "source_files": [
+        "docs/specs/023-faceted-filters-and-saved-views/spec.md",
+        "docs/specs/023-faceted-filters-and-saved-views/plan.md",
+        "docs/specs/023-faceted-filters-and-saved-views/tasks.md"
+      ],
+      "migration_status": "native_v2"
     }
   ],
   "dependencies": [
@@ -1310,5 +1507,5 @@
   },
   "control_file": "docs/production/production-control.json",
   "events_file": "docs/production/production-events.jsonl",
-  "last_updated_note": "2026-11-30: SPEC-0017 concluida: calendario de atividade e linha do tempo das specs (BE 1.6.0, FE 1.9.0); SPEC-0013 a 0019 todas na main local"
+  "last_updated_note": "2026-12-09: SPEC-0021 T12 concluida pela AGY na branch agy/spec-0021-impl (in_validation, handoff e DISCOVERY registrados)"
 }

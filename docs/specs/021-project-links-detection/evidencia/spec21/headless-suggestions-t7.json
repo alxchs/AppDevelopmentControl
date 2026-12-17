@@ -1,0 +1,219 @@
+{
+  "ac1": {
+    "countBadge": "3 sugestões pendentes",
+    "lastSearch": "Última busca: 09/12/2026, 02:36",
+    "helpLines": 3,
+    "cards": 3,
+    "nameOnlyVisible": 0,
+    "commonCard": "ProjComum é citado por 5 projetos (parece uma ferramenta comum)",
+    "phrases": [
+      "ProjAlfa parece depender de ProjBeta (1 arquivo)",
+      "ProjComum é citado por 5 projetos (parece uma ferramenta comum)",
+      "ProjAlfa cita ProjDelta em 1 arquivo"
+    ],
+    "xssFlag": null,
+    "xssMarkupNodes": 0,
+    "snippetTexts": [
+      "<ProjectReference Include=\"..\\ProjBeta\\ProjBeta.csproj\" />",
+      "… onerror=\"window.__xss=1\"><b>negrito</b> apontando para C:\\Users\\alxch\\AppData\\Local\\Temp\\agy\\19f8236f-711c-433e-80ef-70bb05c98681\\desenv\\utils\\AppDevelopment…"
+    ]
+  },
+  "commonBtnAfterUncheck": "Ligar selecionados (4)...",
+  "commonZeroAfterDataReload": {
+    "checked": 0,
+    "btn": "Ligar selecionados (0)..."
+  },
+  "commonZeroAfterPageReload": {
+    "checked": 0,
+    "btn": "Ligar selecionados (0)..."
+  },
+  "commonZeroAfterSilenceCycle": {
+    "checked": 0,
+    "btn": "Ligar selecionados (0)..."
+  },
+  "t8QuickOpen": {
+    "stepTitle": "Passo 1 de 3 — Escolher o outro projeto",
+    "selectedTo": "ProjBeta",
+    "hasProof": true
+  },
+  "nameOnlyOn": "Menções só por nome (1) — em segundo plano",
+  "afterReject": {
+    "count": "2 sugestões pendentes",
+    "rejectedSummary": "Recusadas (1)",
+    "reasonText": "Motivo: <i>falso positivo</i> teste",
+    "reasonMarkupNodes": 0
+  },
+  "reject404": {
+    "notice": "Nenhuma sugestão encontrada para este par.",
+    "count": "2 sugestões pendentes"
+  },
+  "rescanNotice": "Busca em ProjAlfa concluída (4 arquivo(s) lido(s)).",
+  "silencedSummary": "Silenciados (1)",
+  "examinedAndRates": {
+    "rates": [
+      "Confirmada no código: aceitas 0 de 0 decididas",
+      "Citada em documento: aceitas 0 de 0 decididas",
+      "Só o nome: aceitas 0 de 0 decididas"
+    ],
+    "examinedText": "7 projeto(s) examinados · 20 arquivo(s) lidos · 0 sem mudança · 137 ms (busca completa)\n\nPulados: 7 (0 grandes demais, 7 pastas de dependências/build, 0 atalhos/links) · Última busca em 09/12/2026, 02:36"
+  },
+  "searchingText": "Buscando sugestões… (2/7 · ProjAlfa)",
+  "lastSearchError": {
+    "text": "Última busca registrou uma observação: Falha simulada <script>window.__xssErr=1</script> na busca",
+    "xssErr": null,
+    "errScriptNodes": 0
+  },
+  "rescanNetError": {
+    "disabled": false,
+    "text": "Procurar de novo neste projeto",
+    "notice": "Falha de comunicação com o painel (Falha simulada de rede).",
+    "activeAct": "rescan"
+  },
+  "duringPoll": {
+    "pollError": "Falha ao atualizar sugestões (Queda momentanea).",
+    "activeIsInput": true,
+    "selStart": 6,
+    "selEnd": 6,
+    "sameSelectNode": true
+  },
+  "afterHeaderSync": {
+    "prevRanAt": "Última busca: 09/12/2026, 02:36",
+    "newRanAt": "Última busca: 09/12/2026, 02:36",
+    "prevSummaryRanAt": "2026-12-09T05:36:31.653Z",
+    "newSummaryRanAt": "2026-12-09T05:36:39.660Z",
+    "count": "4 sugestões pendentes"
+  },
+  "keyboardFocus": {
+    "focusedBefore": "show_name_mentions",
+    "focusedAfter": "ux-sg-rescan-proj",
+    "focusAfterSpaceOn": "show_name_mentions",
+    "focusAfterAcceptEnter": {
+      "tag": "BUTTON",
+      "act": "accept",
+      "from": "ProjAlfa",
+      "to": "ProjBeta"
+    },
+    "focusAfterCancel": {
+      "act": "start-reject",
+      "from": "ProjAlfa",
+      "to": "ProjDelta"
+    },
+    "focusAfterCardGone": {
+      "tag": "BUTTON",
+      "inSection": true
+    }
+  },
+  "narrow": {
+    "pageScroll": 400,
+    "client": 400
+  },
+  "t8": {
+    "wizStep1": {
+      "title": "Passo 1 de 3 — Escolher o outro projeto",
+      "origin": "ProjAlfa",
+      "selectedTo": "ProjBeta",
+      "nextEnabled": true,
+      "hasProof": true,
+      "proofText": "Prova da sugestão\nProjAlfa → ProjBeta · Confirmada no código\nProjAlfa.csproj:3\n<ProjectReference Include=\"..\\ProjBeta\\ProjBeta.csproj\" />"
+    },
+    "wizStep2": {
+      "title": "Passo 2 de 3 — Escolher o tipo da ligação",
+      "kind": "depends_on",
+      "strength": "soft",
+      "hasProof": true
+    },
+    "wizStep3": {
+      "title": "Passo 3 de 3 — Revisar e gravar",
+      "hasProof": true
+    },
+    "focusAfterAcceptSingle": {
+      "tag": "BUTTON",
+      "inSection": true
+    },
+    "q1": {
+      "queue": "1 de 2",
+      "from": "ProjAlfa",
+      "to": "ProjComum"
+    },
+    "q2": {
+      "queue": "2 de 2",
+      "from": "ProjBeta",
+      "to": "ProjComum"
+    },
+    "focusAfterQueueStop": {
+      "tag": "BUTTON",
+      "inSection": true
+    },
+    "tabBefore": {
+      "groups": [
+        "Depende de (1)",
+        "Relacionados (1)"
+      ],
+      "realRows": 2,
+      "sugHeading": "Sugestões para este projeto (1)",
+      "sugCards": 1,
+      "xssMarkupNodes": 0
+    },
+    "detInfo": {
+      "evidenceText": "Prova guardada na ligação\nCitada em documento\ndocs/notes.md:1\n… onerror=\"window.__xss=1\"><b>negrito</b> apontando para C:\\Users\\alxch\\AppData\\Local\\Temp\\agy\\19f8236f-711c-433e-80ef-70bb05c98681\\desenv\\utils\\AppDevelopment…",
+      "alsoFoundText": "também encontrado em src/use-delta.ps1, docs/notes.md\nConfirmada no código\nsrc/use-delta.ps1:1\nWrite-Host \"C:\\Users\\alxch\\AppData\\Local\\Temp\\agy\\19f8236f-711c-433e-80ef-70bb05c98681\\desenv\\utils\\AppDevelopmentControl\\repos\\ProjDelta\"\ndocs/notes.md:1\n… onerror=\"window.__xss=1\"><b>negrito</b> apontando para C:\\Users\\alxch\\AppData\\Local\\Temp\\agy\\19f8236f-711c-433e-80ef-70bb05c98681\\desenv\\utils\\AppDevelopment…"
+    },
+    "narrowTab": {
+      "pageScroll": 400,
+      "client": 400
+    }
+  },
+  "t9": {
+    "mapBefore": {
+      "checked": false,
+      "toggleLabel": "Mostrar sugestões",
+      "footer": "ProjBeta é usado por 1 projeto(s) · 3 projeto(s) sem ligação (normal)",
+      "realEdges": 3,
+      "sugEdges": 0,
+      "nodes": 4,
+      "hasSugLegend": false,
+      "banners": [
+        "3 ligação(ões) ainda não gravadas nos projetos (rascunhos só no painel).\n          Gravar rascunhos"
+      ]
+    },
+    "mapOcean": {
+      "checked": true,
+      "footer": "ProjBeta é usado por 1 projeto(s) · 3 projeto(s) sem ligação (normal)",
+      "realEdges": 3,
+      "sugEdges": 5,
+      "nodes": 7,
+      "sugOnlyBoxes": 3,
+      "sugOnlyDraftBoxes": 0,
+      "hasSugLegend": true,
+      "legendText": "Sugestão (sem seta)",
+      "banners": [
+        "3 ligação(ões) ainda não gravadas nos projetos (rascunhos só no painel).\n          Gravar rascunhos"
+      ],
+      "markers": [
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "edgeStyle": {
+        "stroke": "rgb(147, 197, 253)",
+        "strokeDasharray": "2px, 4px",
+        "fill": "none",
+        "strokeWidth": "1.8px"
+      },
+      "legColors": {
+        "borderTopColor": "rgb(147, 197, 253)",
+        "borderTopStyle": "dotted"
+      }
+    },
+    "mapLinenStroke": "rgb(31, 111, 168)",
+    "mapAfterUncheck": {
+      "footer": "ProjBeta é usado por 1 projeto(s) · 3 projeto(s) sem ligação (normal)",
+      "realEdges": 3,
+      "sugEdges": 0,
+      "nodes": 4
+    }
+  },
+  "logs": []
+}

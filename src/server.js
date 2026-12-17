@@ -9,7 +9,9 @@ import { listProjectSpecs, readSpecDoc } from './spec-reader.js';
 import { actionHints } from './actions.js';
 import { buildDependencyGraph } from './dependencies.js';
 import { specDates } from './timeline.js';
-import { mergeLinks, buildProjectGraph, validateNewLink } from './project-links.js';
+import { mergeLinks, buildProjectGraph, validateNewLink, resolveProject } from './project-links.js';
+import { buildBoard, MAX_PROOFS } from './link-detect.js';
+import { repoGroupOf, searchPortfolioLinks } from './link-search.js';
 import { isPathWithinAllowedRoots } from './paths.js';
 import { planWrite, applyWrite, planRemove, applyRemove, undoWrite } from './project-writer.js';
 
@@ -184,8 +186,178 @@ export function createServer(deps = {}) {
   const getRemoteAddress = typeof deps.getRemoteAddress === 'function'
     ? deps.getRemoteAddress
     : (req) => req.socket?.remoteAddress || '';
+  const searchLinksFn = typeof deps.searchLinks === 'function' ? deps.searchLinks : searchPortfolioLinks;
   const linkTokens = new Map();
   const TOKEN_TTL_MS = 2 * 60 * 1000;
+  let activeLinkSearchPromise = null;
+  let serverClosing = false;
+
+  const linkSearchState = {
+    searching: false,
+    pendingRerun: false,
+    progress: null,
+    lastError: null,
+  };
+
+  function scheduleLinkSearch() {
+    if (serverClosing) return Promise.resolve();
+    if (linkSearchState.searching) {
+      linkSearchState.pendingRerun = true;
+      return activeLinkSearchPromise || Promise.resolve();
+    }
+    linkSearchState.searching = true;
+    linkSearchState.pendingRerun = false;
+    linkSearchState.progress = { done: 0, total: 0, project: null };
+
+    activeLinkSearchPromise = (async () => {
+      try {
+        await new Promise((r) => setImmediate(r));
+        do {
+          linkSearchState.pendingRerun = false;
+          if (serverClosing || !resolvedDeps?.db?.db?.isOpen) break;
+          const { db } = resolvedDeps;
+          try {
+            linkSearchState.lastError = null;
+            const inputs = db.getLinkInputs();
+            const repo = db.getLinkSearchRepo();
+            await searchLinksFn({
+              projects: inputs.projetos,
+              repo,
+              allowedRoots,
+              onProgress: (prog) => {
+                linkSearchState.progress = prog;
+              },
+            });
+          } catch (e) {
+            if (!serverClosing && resolvedDeps?.db?.db?.isOpen) {
+              linkSearchState.lastError = e.message;
+              console.error('Erro na busca de sugestões:', e.message);
+            }
+          }
+        } while (linkSearchState.pendingRerun && !serverClosing && resolvedDeps?.db?.db?.isOpen);
+      } finally {
+        linkSearchState.searching = false;
+        linkSearchState.pendingRerun = false;
+        linkSearchState.progress = null;
+        activeLinkSearchPromise = null;
+      }
+    })();
+    return activeLinkSearchPromise;
+  }
+
+  async function runSingleProjectLinkSearch(projectName) {
+    while (activeLinkSearchPromise) {
+      await activeLinkSearchPromise;
+    }
+    linkSearchState.searching = true;
+    linkSearchState.progress = { done: 0, total: 1, project: projectName };
+    try {
+      const { db } = resolvedDeps;
+      const inputs = db.getLinkInputs();
+      const repo = db.getLinkSearchRepo();
+      const runPromise = searchLinksFn({
+        projects: inputs.projetos,
+        repo,
+        allowedRoots,
+        onlyProject: projectName,
+        onProgress: (prog) => {
+          linkSearchState.progress = prog;
+        },
+      });
+      activeLinkSearchPromise = runPromise.catch(() => {});
+      return await runPromise;
+    } finally {
+      const needRerun = linkSearchState.pendingRerun;
+      linkSearchState.searching = false;
+      linkSearchState.pendingRerun = false;
+      linkSearchState.progress = null;
+      activeLinkSearchPromise = null;
+      if (needRerun && !serverClosing && resolvedDeps?.db?.db?.isOpen) {
+        scheduleLinkSearch();
+      }
+    }
+  }
+
+  async function buildSuggestionsPayload(db) {
+    const inputs = db.getLinkInputs();
+    const merged = mergeLinks(inputs.declaradas, inputs.rascunhos, inputs.gravadas, inputs.projetos);
+    const projetosWithGroups = await Promise.all(
+      inputs.projetos.map(async (p) => {
+        if (p.groupId) return p;
+        if (!p.path) return { ...p, groupId: null };
+        const grp = await repoGroupOf(p.path, allowedRoots);
+        return { ...p, groupId: grp.groupId };
+      }),
+    );
+    const evidence = db.getAllLinkEvidence();
+    const marks = db.getRejectedLinkSuggestions();
+    const silenced = db.getSilencedLinkTargets();
+    const prefs = db.getAllLinkPrefs();
+    const board = buildBoard({
+      evidence,
+      projetos: projetosWithGroups,
+      links: merged.links,
+      marks,
+      silenced,
+      prefs,
+    });
+    const summary = db.getLastLinkSearchSummary();
+    const rates = db.getLinkSuggestionAcceptanceRates();
+    const activeNames = new Set(
+      inputs.projetos.map((p) => String(p.name || '').trim().toLowerCase()).filter(Boolean),
+    );
+    const visibleRejected = marks.filter(
+      (m) => activeNames.has(String(m.from || '').trim().toLowerCase())
+        && activeNames.has(String(m.to || '').trim().toLowerCase()),
+    );
+    const visibleSilenced = silenced.filter(
+      (s) => activeNames.has(String(s.project || '').trim().toLowerCase()),
+    );
+    return {
+      ...board,
+      rejected: visibleRejected,
+      silenced: visibleSilenced,
+      prefs,
+      rates,
+      summary,
+      searching: Boolean(linkSearchState.searching),
+      progress: linkSearchState.progress,
+      lastSearchError: linkSearchState.lastError,
+    };
+  }
+
+  async function readSuggestionPostBody(req, res) {
+    const g = guardMutation(req, { requireLoopback: false });
+    if (!g.ok) {
+      sendNoCorsJson(res, g.status, { error: g.error });
+      return null;
+    }
+    try {
+      const body = await parseJsonBody(req, 16 * 1024);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        sendNoCorsJson(res, 400, { error: 'Corpo JSON inválido.' });
+        return null;
+      }
+      return body;
+    } catch (e) {
+      sendNoCorsJson(res, e.statusCode || 400, { error: e.message });
+      return null;
+    }
+  }
+
+  function resolvePairInPortfolio(fromRaw, toRaw, projetos) {
+    if (typeof fromRaw !== 'string' || !fromRaw.trim() || typeof toRaw !== 'string' || !toRaw.trim()) {
+      return { ok: false, error: 'Campos from e to são obrigatórios.' };
+    }
+    const rFrom = resolveProject(fromRaw, null, projetos);
+    if (!rFrom.found) return { ok: false, error: `Projeto de origem "${fromRaw}" não encontrado no portfólio.` };
+    const rTo = resolveProject(toRaw, null, projetos);
+    if (!rTo.found) return { ok: false, error: `Projeto de destino "${toRaw}" não encontrado no portfólio.` };
+    if (rFrom.project.name.toLowerCase() === rTo.project.name.toLowerCase()) {
+      return { ok: false, error: 'Origem e destino não podem ser o mesmo projeto.' };
+    }
+    return { ok: true, from: rFrom.project.name, to: rTo.project.name };
+  }
 
   function canWriteFromRequest(req) {
     return isLoopbackAddress(getRemoteAddress(req)) && isLoopbackHost(req.headers.host);
@@ -250,6 +422,8 @@ export function createServer(deps = {}) {
       scanState.lastScanAt = new Date().toISOString();
       scanState.lastScanDurationMs = duration;
       scanState.lastScanCount = scanned.length;
+      // Dispara busca incremental de sugestoes em background sem atrasar nem derrubar a varredura (D-6)
+      scheduleLinkSearch();
       return { alreadyRunning: false, count: scanned.length, durationMs: duration };
     } catch (e) {
       scanState.lastScanError = e.message;
@@ -277,9 +451,9 @@ export function createServer(deps = {}) {
       const pathname = parsedUrl.pathname;
       const method = req.method;
 
-      // Tratar CORS pre-flight (rotas /api/links* nunca liberam CORS)
+      // Tratar CORS pre-flight (rotas /api/links* e /api/link-suggestions* nunca liberam CORS)
       if (method === 'OPTIONS') {
-        if (pathname.startsWith('/api/links')) {
+        if (pathname.startsWith('/api/links') || pathname.startsWith('/api/link-suggestions')) {
           return sendNoCorsJson(res, 403, { error: 'CORS não permitido para rotas de ligações.' });
         }
         res.writeHead(204, {
@@ -414,7 +588,49 @@ export function createServer(deps = {}) {
           const merged = mergeLinks(inputs.declaradas, inputs.rascunhos, inputs.gravadas, inputs.projetos);
           const val = validateNewLink(body, merged.links, inputs.projetos);
           if (!val.valid) return sendNoCorsJson(res, 400, { error: val.error, code: val.code });
+
+          let acceptedSuggestion = null;
+          if (body?.suggestion != null) {
+            if (typeof body.suggestion !== 'object' || Array.isArray(body.suggestion)) {
+              return sendNoCorsJson(res, 400, { error: 'Campo suggestion inválido.' });
+            }
+            const pair = resolvePairInPortfolio(body.suggestion.from, body.suggestion.to, inputs.projetos);
+            if (!pair.ok) return sendNoCorsJson(res, 400, { error: pair.error });
+            const linkFromLow = val.link.from.toLowerCase();
+            const linkToLow = val.link.to.toLowerCase();
+            const sugFromLow = pair.from.toLowerCase();
+            const sugToLow = pair.to.toLowerCase();
+            const isSamePair = (linkFromLow === sugFromLow && linkToLow === sugToLow)
+              || (linkFromLow === sugToLow && linkToLow === sugFromLow);
+            if (isSamePair) {
+              // Busca a prova real apenas no banco (nunca confia em prova enviada pelo navegador - D-8)
+              const dbProofs = db.getPairLinkEvidence(pair.from, pair.to);
+              if (dbProofs.length > 0) {
+                const bestLevel = dbProofs[0].level;
+                val.link.evidence = {
+                  level: bestLevel,
+                  proofs: dbProofs.slice(0, MAX_PROOFS).map((r) => ({
+                    file: r.file,
+                    line: r.line,
+                    level: r.level,
+                    signal: r.signal,
+                    snippet: r.snippet,
+                  })),
+                };
+                acceptedSuggestion = { from: pair.from, to: pair.to, level: bestLevel };
+              }
+            }
+          }
+
           db.createLinkDraft(val.link);
+          if (acceptedSuggestion) {
+            db.appendLinkSuggestionLog({
+              decision: 'accepted',
+              from: acceptedSuggestion.from,
+              to: acceptedSuggestion.to,
+              level: acceptedSuggestion.level,
+            });
+          }
           return sendNoCorsJson(res, 201, {
             success: true,
             link: { ...val.link, state: 'draft' },
@@ -600,6 +816,89 @@ export function createServer(deps = {}) {
           related: mine.filter(l => l.kind === 'related'),
           links: mine,
         });
+      }
+
+      // 4h. SPEC-0021: sugestoes de ligacoes (leitura, recusar, desfazer, silenciar, prefs e rebusca)
+      if (pathname === '/api/link-suggestions' && method === 'GET') {
+        const payload = await buildSuggestionsPayload(db);
+        return sendNoCorsJson(res, 200, payload);
+      }
+
+      if (pathname === '/api/link-suggestions/reject' && method === 'POST') {
+        const body = await readSuggestionPostBody(req, res);
+        if (!body) return;
+        const inputs = db.getLinkInputs();
+        const pair = resolvePairInPortfolio(body.from, body.to, inputs.projetos);
+        if (!pair.ok) return sendNoCorsJson(res, 400, { error: pair.error });
+        const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 500) : '';
+        const pairProofs = db.getPairLinkEvidence(pair.from, pair.to);
+        if (pairProofs.length === 0) {
+          return sendNoCorsJson(res, 404, { error: 'Nenhuma sugestão encontrada para este par.' });
+        }
+        const level = pairProofs[0].level;
+        db.rejectLinkSuggestion({ from: pair.from, to: pair.to, level, reason });
+        return sendNoCorsJson(res, 200, { success: true, from: pair.from, to: pair.to, level, reason });
+      }
+
+      if (pathname === '/api/link-suggestions/reopen' && method === 'POST') {
+        const body = await readSuggestionPostBody(req, res);
+        if (!body) return;
+        const inputs = db.getLinkInputs();
+        const pair = resolvePairInPortfolio(body.from, body.to, inputs.projetos);
+        if (!pair.ok) return sendNoCorsJson(res, 400, { error: pair.error });
+        const r = db.reopenLinkSuggestion({ from: pair.from, to: pair.to });
+        if (!r.reopened) return sendNoCorsJson(res, 404, { error: 'Recusa não encontrada para este par.' });
+        return sendNoCorsJson(res, 200, { success: true, from: pair.from, to: pair.to });
+      }
+
+      if ((pathname === '/api/link-suggestions/silence' || pathname === '/api/link-suggestions/unsilence') && method === 'POST') {
+        const body = await readSuggestionPostBody(req, res);
+        if (!body) return;
+        if (typeof body.project !== 'string' || !body.project.trim()) {
+          return sendNoCorsJson(res, 400, { error: 'Campo project é obrigatório.' });
+        }
+        const inputs = db.getLinkInputs();
+        const rProj = resolveProject(body.project, null, inputs.projetos);
+        if (!rProj.found) return sendNoCorsJson(res, 400, { error: `Projeto "${body.project}" não encontrado no portfólio.` });
+        if (pathname.endsWith('/silence')) {
+          db.silenceLinkTarget(rProj.project.name);
+          return sendNoCorsJson(res, 200, { success: true, project: rProj.project.name });
+        }
+        const rUnsil = db.unsilenceLinkTarget(rProj.project.name);
+        if (!rUnsil.unsilenced) return sendNoCorsJson(res, 404, { error: 'Projeto não está silenciado.' });
+        return sendNoCorsJson(res, 200, { success: true, project: rProj.project.name });
+      }
+
+      if (pathname === '/api/link-suggestions/prefs' && method === 'POST') {
+        const body = await readSuggestionPostBody(req, res);
+        if (!body) return;
+        if (typeof body.show_name_mentions !== 'boolean') {
+          return sendNoCorsJson(res, 400, { error: 'Campo show_name_mentions deve ser booleano (true ou false).' });
+        }
+        db.setLinkPref('show_name_mentions', body.show_name_mentions);
+        return sendNoCorsJson(res, 200, { success: true, prefs: db.getAllLinkPrefs() });
+      }
+
+      if (pathname === '/api/link-suggestions/rescan' && method === 'POST') {
+        const body = await readSuggestionPostBody(req, res);
+        if (!body) return;
+        if (typeof body.project !== 'string' || !body.project.trim()) {
+          return sendNoCorsJson(res, 400, { error: 'Campo project é obrigatório.' });
+        }
+        const inputs = db.getLinkInputs();
+        const rProj = resolveProject(body.project, null, inputs.projetos);
+        if (!rProj.found) return sendNoCorsJson(res, 400, { error: `Projeto "${body.project}" não encontrado no portfólio.` });
+        try {
+          const result = await runSingleProjectLinkSearch(rProj.project.name);
+          return sendNoCorsJson(res, 200, {
+            success: true,
+            project: rProj.project.name,
+            stats: result.stats,
+            projectStats: result.projectStats,
+          });
+        } catch (e) {
+          return sendNoCorsJson(res, 500, { error: e.message });
+        }
       }
 
       // 4g. SPEC-0020: manual de ligacoes (fonte unica em docs/manual-ligacoes.md, FR-018)
@@ -815,11 +1114,21 @@ export function createServer(deps = {}) {
     }
   });
 
+  server.on('close', () => {
+    serverClosing = true;
+  });
+
   server.runScan = async () => {
     if (!resolvedDeps) resolvedDeps = await getDefaultDeps();
     return runScan(resolvedDeps.scanner);
   };
   server.getScanState = () => ({ ...scanState });
+  server.getLinkSearchState = () => ({ ...linkSearchState });
+  server.waitForLinkSearch = async () => {
+    while (activeLinkSearchPromise) {
+      await activeLinkSearchPromise;
+    }
+  };
 
   return server;
 }

@@ -37,6 +37,13 @@ function fuzzyMatch(query, candidate) {
   return false;
 }
 
+const SUGGESTION_LEVEL_LABELS = {
+  confirmed_in_code: 'Confirmada no código',
+  cited_in_doc: 'Citada em documento',
+  git_remote: 'Mesmo repositório',
+  name_only: 'Só o nome',
+};
+
 export function initLinksWizard() {
   const dialog = document.createElement('div');
   dialog.id = 'ux-links-dialog';
@@ -54,14 +61,16 @@ export function initLinksWizard() {
     return [...dialog.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')];
   }
 
-  function closeDialog() {
+  function closeDialog(reason = 'cancelled') {
+    const onClose = state?.onClose;
     dialog.hidden = true;
     dialog.innerHTML = '';
     state = null;
-    if (returnFocus && typeof returnFocus.focus === 'function') {
+    if (returnFocus && returnFocus.isConnected && typeof returnFocus.focus === 'function') {
       returnFocus.focus();
     }
     returnFocus = null;
+    onClose?.({ reason });
   }
 
   dialog.addEventListener('keydown', (ev) => {
@@ -99,6 +108,37 @@ export function initLinksWizard() {
     </div>`;
   }
 
+  function proofListHtml(proofs = []) {
+    if (!Array.isArray(proofs) || proofs.length === 0) return '';
+    return `<ul class="ux-sg-proofs">
+      ${proofs.slice(0, 3).map((p) => {
+        const loc = `${p.file || ''}${p.line ? `:${p.line}` : ''}`;
+        return `<li class="ux-sg-proof">
+          <div class="ux-sg-proof-file"><code>${escapeHtml(loc)}</code></div>
+          <pre class="ux-sg-proof-snippet">${escapeHtml(p.snippet || '')}</pre>
+        </li>`;
+      }).join('')}
+    </ul>`;
+  }
+
+  function suggestionProofBoxHtml(suggestion) {
+    if (!suggestion) return '';
+    const levelLabel = suggestion.levelLabel || SUGGESTION_LEVEL_LABELS[suggestion.level] || suggestion.level || '';
+    const pairLabel = suggestion.from && suggestion.to ? `${suggestion.from} → ${suggestion.to}` : '';
+    const meta = [pairLabel, levelLabel].filter(Boolean).join(' · ');
+    return `<div class="ux-sg-wiz-proof" data-wiz-suggestion-proof>
+      <div class="ux-sg-wiz-proof-head">
+        <strong>Prova da sugestão</strong>
+        ${meta ? `<span class="ux-sg-badge ux-sg-badge-info">${escapeHtml(meta)}</span>` : ''}
+      </div>
+      ${proofListHtml(suggestion.proofs) || '<p class="text-xs ux-muted">Sem trecho adicional.</p>'}
+    </div>`;
+  }
+
+  function queueBadgeHtml(s) {
+    return s.queueLabel ? `<span class="ux-sg-badge ux-sg-badge-info" data-wiz-queue>${escapeHtml(s.queueLabel)}</span>` : '';
+  }
+
   function renderCreate() {
     const s = state;
     const step = s.step;
@@ -126,11 +166,15 @@ export function initLinksWizard() {
 
       dialog.innerHTML = `<div class="ux-lk-dialog-card">
         <div class="ux-lk-dialog-head">
-          <h2 id="ux-lk-dlg-title">Passo 1 de 3 — Escolher o outro projeto</h2>
+          <div class="ux-sg-wiz-title-wrap">
+            <h2 id="ux-lk-dlg-title">Passo 1 de 3 — Escolher o outro projeto</h2>
+            ${queueBadgeHtml(s)}
+          </div>
           <button type="button" class="ux-btn ux-ghost" data-wiz="close" aria-label="Fechar">Fechar</button>
         </div>
         <div class="ux-lk-dialog-body">
           ${helpBoxHtml('step1')}
+          ${suggestionProofBoxHtml(s.suggestion)}
           ${originSelect}
           <label class="block text-sm font-medium" for="ux-lk-filter">Buscar projeto de destino</label>
           <input id="ux-lk-filter" type="text" class="ux-lk-input" placeholder="Digite parte do nome..." value="${escapeHtml(s.query)}">
@@ -209,11 +253,15 @@ export function initLinksWizard() {
 
       dialog.innerHTML = `<div class="ux-lk-dialog-card">
         <div class="ux-lk-dialog-head">
-          <h2 id="ux-lk-dlg-title">Passo 2 de 3 — Escolher o tipo da ligação</h2>
+          <div class="ux-sg-wiz-title-wrap">
+            <h2 id="ux-lk-dlg-title">Passo 2 de 3 — Escolher o tipo da ligação</h2>
+            ${queueBadgeHtml(s)}
+          </div>
           <button type="button" class="ux-btn ux-ghost" data-wiz="close" aria-label="Fechar">Fechar</button>
         </div>
         <div class="ux-lk-dialog-body">
           ${helpBoxHtml('step2')}
+          ${suggestionProofBoxHtml(s.suggestion)}
           <p class="text-sm"><strong>${escapeHtml(s.from)}</strong> → <strong>${escapeHtml(s.to)}</strong></p>
           <div>${kindsHtml}</div>
           ${strengthHtml}
@@ -253,11 +301,15 @@ export function initLinksWizard() {
 
       dialog.innerHTML = `<div class="ux-lk-dialog-card">
         <div class="ux-lk-dialog-head">
-          <h2 id="ux-lk-dlg-title">Passo 3 de 3 — Revisar e gravar</h2>
+          <div class="ux-sg-wiz-title-wrap">
+            <h2 id="ux-lk-dlg-title">Passo 3 de 3 — Revisar e gravar</h2>
+            ${queueBadgeHtml(s)}
+          </div>
           <button type="button" class="ux-btn ux-ghost" data-wiz="close" aria-label="Fechar">Fechar</button>
         </div>
         <div class="ux-lk-dialog-body">
           ${helpBoxHtml('step3')}
+          ${suggestionProofBoxHtml(s.suggestion)}
           <p class="text-base font-semibold">${escapeHtml(phrase)}</p>
           <p class="text-sm"><strong>Gravar esta ligação no projeto ${escapeHtml(s.from)}?</strong></p>
           <label class="block text-sm font-medium" for="ux-lk-note">Nota opcional</label>
@@ -293,16 +345,23 @@ export function initLinksWizard() {
 
   async function ensureDraftCreated() {
     if (state.draftKey) return state.draftKey;
+    const payload = {
+      from: state.from,
+      to: state.to,
+      kind: state.kind,
+      strength: state.kind === 'depends_on' ? state.strength : undefined,
+      note: state.note,
+    };
+    if (state.suggestion?.from && state.suggestion?.to) {
+      payload.suggestion = {
+        from: state.suggestion.from,
+        to: state.suggestion.to,
+      };
+    }
     const res = await fetch('/api/links', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: state.from,
-        to: state.to,
-        kind: state.kind,
-        strength: state.kind === 'depends_on' ? state.strength : undefined,
-        note: state.note,
-      }),
+      body: JSON.stringify(payload),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Falha ao criar rascunho.');
@@ -312,7 +371,7 @@ export function initLinksWizard() {
   }
 
   async function handleWizardAction(act) {
-    if (act === 'close') { closeDialog(); return; }
+    if (act === 'close') { closeDialog(state?.written ? 'saved' : 'cancelled'); return; }
     if (act === 'next1' && state.to) { state.step = 2; renderCreate(); return; }
     if (act === 'back1') { state.step = 1; renderCreate(); return; }
     if (act === 'next3') { state.step = 3; state.preview = null; renderCreate(); return; }
@@ -322,7 +381,7 @@ export function initLinksWizard() {
       if (act === 'draft') {
         await ensureDraftCreated();
         showToast('Ligação salva como rascunho no painel.', 'info');
-        closeDialog();
+        closeDialog('saved');
         return;
       }
       if (act === 'copy') {
@@ -386,12 +445,32 @@ export function initLinksWizard() {
   }
 
   function renderDetail() {
-    const { link, removePreview } = state;
+    const { link, removePreview, alsoFound } = state;
     const kInfo = KIND_DESCRIPTIONS[link.kind] || { label: link.kind, verb: link.kind };
     const stInfo = STATE_LABELS[link.state] || { label: link.state, hint: '' };
     const strengthTxt = link.kind === 'depends_on' && link.strength
       ? (STRENGTH_DESCRIPTIONS[link.strength]?.label || link.strength)
       : 'Não se aplica';
+
+    const savedEvidenceHtml = link.evidence?.proofs?.length
+      ? `<div class="ux-sg-wiz-proof" data-det-evidence>
+          <div class="ux-sg-wiz-proof-head">
+            <strong>Prova guardada na ligação</strong>
+            ${link.evidence.level ? `<span class="ux-sg-badge ux-sg-badge-info">${escapeHtml(SUGGESTION_LEVEL_LABELS[link.evidence.level] || link.evidence.level)}</span>` : ''}
+          </div>
+          ${proofListHtml(link.evidence.proofs)}
+        </div>`
+      : '';
+
+    const alsoFoundHtml = alsoFound
+      ? `<div class="ux-sg-wiz-proof" data-det-also-found>
+          <div class="ux-sg-wiz-proof-head">
+            <strong>${escapeHtml(alsoFound.text || 'Também encontrado em outros arquivos')}</strong>
+            ${alsoFound.levelLabel ? `<span class="ux-sg-badge ux-sg-badge-info">${escapeHtml(alsoFound.levelLabel)}</span>` : ''}
+          </div>
+          ${proofListHtml(alsoFound.proofs)}
+        </div>`
+      : '';
 
     const previewHtml = removePreview
       ? (removePreview.ok
@@ -416,6 +495,8 @@ export function initLinksWizard() {
           <div><strong>Criada por:</strong> ${escapeHtml(link.declared_by || 'Não informado')}</div>
           <div><strong>Quando:</strong> ${escapeHtml(link.declared_at || link.written_at || 'Não informado')}</div>
         </dl>
+        ${savedEvidenceHtml}
+        ${alsoFoundHtml}
         ${previewHtml}
       </div>
       <div class="ux-lk-dialog-foot">
@@ -492,30 +573,45 @@ export function initLinksWizard() {
   }
 
   return {
-    openCreate({ sourceProject, projects, existingLinks, canWrite, onChanged }) {
+    openCreate({ sourceProject, projects, existingLinks, canWrite, onChanged, prefill, queueLabel, onClose }) {
       returnFocus = document.activeElement;
       const list = Array.isArray(projects) ? projects : [];
+      const preKind = prefill?.kind;
+      const kind = preKind && KIND_DESCRIPTIONS[preKind] ? preKind : 'depends_on';
+      const preSug = prefill?.suggestion;
+      const suggestion = preSug && preSug.from && preSug.to
+        ? {
+            from: String(preSug.from),
+            to: String(preSug.to),
+            level: preSug.level ? String(preSug.level) : null,
+            levelLabel: preSug.levelLabel ? String(preSug.levelLabel) : null,
+            proofs: Array.isArray(preSug.proofs) ? preSug.proofs.slice(0, 3) : [],
+          }
+        : null;
       state = {
         mode: 'create',
         step: 1,
         lockedOrigin: Boolean(sourceProject),
-        from: sourceProject || (list[0]?.name || ''),
-        to: '',
-        kind: 'depends_on',
+        from: sourceProject || prefill?.from || suggestion?.from || (list[0]?.name || ''),
+        to: prefill?.to || suggestion?.to || '',
+        kind,
         strength: 'soft',
-        note: '',
+        note: prefill?.note ? String(prefill.note) : '',
         query: '',
         projects: list,
         existingLinks: existingLinks || [],
         canWrite,
         onChanged,
+        suggestion,
+        queueLabel: queueLabel ? String(queueLabel) : '',
+        onClose: typeof onClose === 'function' ? onClose : null,
       };
       dialog.hidden = false;
       renderCreate();
     },
-    openDetail({ link, canWrite, onChanged }) {
+    openDetail({ link, canWrite, onChanged, alsoFound = null }) {
       returnFocus = document.activeElement;
-      state = { mode: 'detail', link, canWrite, onChanged, removePreview: null };
+      state = { mode: 'detail', link, canWrite, onChanged, alsoFound, removePreview: null };
       dialog.hidden = false;
       renderDetail();
     },

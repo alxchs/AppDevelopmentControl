@@ -294,7 +294,9 @@ export function initProjectPage({ onShow = () => {}, onHide = () => {} } = {}) {
   window.addEventListener('keydown', (e) => {
     if (page.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target;
-    if (t.closest && (t.closest('#theme-menu') || t.closest('.ux-k') || t.closest('#modal-project') || t.closest('#modal-add-project'))) return;
+    const linksDlg = document.getElementById('ux-links-dialog');
+    if (linksDlg && !linksDlg.hidden) return;
+    if (t.closest && (t.closest('#theme-menu') || t.closest('.ux-k') || t.closest('#modal-project') || t.closest('#modal-add-project') || t.closest('#ux-links-dialog'))) return;
     const typing = t.matches && t.matches('input, textarea, select, [contenteditable="true"]');
     if (typing) return;
     const inList = t.closest && t.closest('#ux-pp-list');

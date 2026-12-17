@@ -176,6 +176,38 @@ export const WRITER_ERROR_MESSAGES = {
   },
 };
 
+export const SUGGESTIONS_HELP = {
+  title: 'Sobre sugestões',
+  lines: [
+    'Sugestões são hipóteses com prova à vista — nunca são ligações confirmadas nem entram em alertas ou notas.',
+    'Nada é gravado em nenhum projeto sem você abrir o assistente e confirmar no último passo.',
+    'Recusas e projetos silenciados ficam salvos apenas neste painel.',
+  ],
+};
+
+export const SUGGESTION_LEVELS = {
+  confirmed_in_code: {
+    label: 'Confirmada no código',
+    note: '',
+    hint: 'Referência em arquivo de construção, dependências ou submódulos, ou caminho em script ou configuração.',
+  },
+  cited_in_doc: {
+    label: 'Citada em documento',
+    note: 'pode ser só uma citação',
+    hint: 'Caminho completo de outro projeto encontrado em documento ou texto.',
+  },
+  git_remote: {
+    label: 'Mesmo repositório',
+    note: 'pode ser cópia ou renomeação',
+    hint: 'Dois projetos apontam para o mesmo endereço remoto.',
+  },
+  name_only: {
+    label: 'Só o nome',
+    note: 'pode ser coincidência de nome',
+    hint: 'Apenas o nome de outro projeto citado em documento principal (escondida por padrão).',
+  },
+};
+
 export function formatWriterError(code, fallbackReason) {
   const m = WRITER_ERROR_MESSAGES[code];
   if (!m) return fallbackReason || 'Não foi possível concluir a operação. Tente novamente.';

@@ -40,7 +40,18 @@ export async function launch({ width = 1440, height = 900 } = {}) {
     async viewport(width, height) { await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 }); },
     async key(type, key, code, windowsVirtualKeyCode, modifiers = 0) { const text = type === 'keyDown' && key === 'Enter' ? String.fromCharCode(13) : undefined; await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode, nativeVirtualKeyCode: windowsVirtualKeyCode, modifiers, text, unmodifiedText: text }); },
     async press(key, code, vk, modifiers = 0) { await api.key('keyDown', key, code, vk, modifiers); await api.key('keyUp', key, code, vk, modifiers); },
-    async close() { try { await Promise.race([send('Browser.close'), new Promise(r => setTimeout(r, 1500))]); } catch {} ws.close(); setTimeout(() => { try { proc.kill(); } catch {} try { fs.rmSync(guidDir || prof, { recursive: true, force: true }); } catch {} }, 500); },
+    async close() {
+      try { await Promise.race([send('Browser.close'), new Promise(r => setTimeout(r, 1500))]); } catch {}
+      ws.close();
+      // Espera o Chrome sair (ele trava o perfil) e tenta apagar a pasta temporaria por ate 5 s (METODO §12).
+      const exited = proc.exitCode !== null ? Promise.resolve() : new Promise(r => proc.once('exit', r));
+      await Promise.race([exited, new Promise(r => setTimeout(r, 2000))]);
+      try { proc.kill(); } catch {}
+      for (let i = 0; i < 20; i++) {
+        try { fs.rmSync(guidDir || prof, { recursive: true, force: true }); if (!fs.existsSync(guidDir || prof)) break; } catch {}
+        await new Promise(r => setTimeout(r, 250));
+      }
+    },
   };
   return api;
 }
