@@ -1333,7 +1333,7 @@
       "state": "not_started",
       "category": "fila",
       "priority": null,
-      "owner": "AGY",
+      "owner": "Codex",
       "points": 5,
       "points_confidence": "high",
       "points_justification": "Peso 5: fallback automatico na pasta pai, configuracao via env/SQLite/UI, protecao de purpose_override, desambiguacao de nomes repetidos e guarda de rotas.",
@@ -1352,7 +1352,7 @@
         "documentation": 40,
         "overall_rule": "media simples das 4 dimensoes"
       },
-      "progress_note": "spec.md, plan.md e tasks.md revisados apos auditoria da Claude em 08/12/2026 (5 pts); aguarda aprovacao do Alexandre.",
+      "progress_note": "spec.md, plan.md e tasks.md revisados apos auditoria da Claude em 08/12/2026 (5 pts). Os tres pontos em aberto foram decididos pelo Alexandre em 18/12/2026 (tela vence; sem pasta fora das monitoradas; mesmo nome em outro lugar e o mesmo projeto). Spec aprovada pelo Alexandre e plan/tasks pela Claude em 18/12/2026. Comeca depois da SPEC-0024 na main.",
       "evidence": [
         {
           "kind": "doc",
@@ -1361,7 +1361,7 @@
         }
       ],
       "blockers": [],
-      "dependencies": [],
+      "dependencies": ["SPEC-0024"],
       "source_files": [
         "docs/specs/022-configurable-base-dir/spec.md",
         "docs/specs/022-configurable-base-dir/plan.md",
