@@ -8,31 +8,31 @@
     "status": "active",
     "migration_status": "migrated",
     "baseline_at": "2026-11-13T10:00:00-03:00",
-    "last_updated_at": "2026-12-18T14:00:00-03:00",
+    "last_updated_at": "2026-12-18T17:50:00-03:00",
     "last_updated_by": "Claude"
   },
   "summary": {
-    "spec_count": 24,
+    "spec_count": 25,
     "task_count": null,
     "status_counts": {
       "completed": 17,
       "in_validation": 5,
-      "not_started": 2
+      "not_started": 3
     },
-    "total_points": 126,
+    "total_points": 131,
     "completed_points_equivalent": 84,
-    "remaining_points": 42,
+    "remaining_points": 47,
     "original_estimate_hours": 42,
     "current_estimate_hours": 42,
     "actual_hours": null,
     "remaining_estimate_hours": 0,
     "hours_note": "horas existem para SPEC-0007 (24), SPEC-0008 (10) e SPEC-0009 (8); specs legadas 0001 a 0006 com horas desconhecidas",
-    "development_percent": 86,
-    "test_validation_percent": 85,
-    "integration_percent": 86,
-    "documentation_percent": 91,
-    "overall_percent": 87,
-    "percent_rule": "ponderado por pontos sobre as 24 SPECs; overall = media simples das 4 dimensoes",
+    "development_percent": 82,
+    "test_validation_percent": 81,
+    "integration_percent": 82,
+    "documentation_percent": 89,
+    "overall_percent": 84,
+    "percent_rule": "ponderado por pontos sobre as 25 SPECs; overall = media simples das 4 dimensoes",
     "data_confidence": "high"
   },
   "specs": [
@@ -1496,6 +1496,53 @@
         "docs/specs/024-worktree-insights/tasks.md"
       ],
       "migration_status": "native_v2"
+    },
+    {
+      "id": "SPEC-0025",
+      "legacy_ids": [],
+      "title": "Painel responde durante a varredura",
+      "type": "feature",
+      "state": "not_started",
+      "category": "fila",
+      "priority": "high",
+      "owner": "Claude",
+      "points": 5,
+      "points_confidence": "medium",
+      "points_justification": "Peso 5: tirar a varredura do caminho dos pedidos, troca atomica dos dados, gravacoes durante a varredura, avisos na tela e publicacao.",
+      "hours": {
+        "original": null,
+        "current": null,
+        "actual": null,
+        "remaining": null,
+        "actual_method": null,
+        "note": "horas nao estimadas"
+      },
+      "progress": {
+        "development": 0,
+        "test_validation": 0,
+        "integration": 0,
+        "documentation": 30,
+        "overall_rule": "media simples das 4 dimensoes"
+      },
+      "progress_note": "spec.md aprovada pelo Alexandre em 18/12/2026. plan.md e tasks.md a escrever depois que a SPEC-0024 entrar na main, porque ela muda o codigo que o plano precisa descrever.",
+      "evidence": [
+        {
+          "kind": "doc",
+          "ref": "docs/specs/025-responsive-scan/spec.md",
+          "note": "pedido do Alexandre em 18/12/2026"
+        }
+      ],
+      "blockers": [],
+      "dependencies": [
+        "SPEC-0024"
+      ],
+      "depends_on": [
+        "SPEC-0024"
+      ],
+      "source_files": [
+        "docs/specs/025-responsive-scan/spec.md"
+      ],
+      "migration_status": "native_v2"
     }
   ],
   "dependencies": [
@@ -1577,7 +1624,7 @@
     },
     {
       "severity": "warning",
-      "text": "Painel nao responde durante a varredura (83 s medidos em 18/12/2026, a cada 10 min); ainda sem SPEC."
+      "text": "Painel nao responde durante a varredura (83 s medidos em 18/12/2026, a cada 10 min); spec aprovada (SPEC-0025), espera a SPEC-0024."
     }
   ],
   "decisions_required": [],

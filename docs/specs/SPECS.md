@@ -17,22 +17,22 @@ Escala e referências em [../production/estimation-reference.md](../production/e
   "data_extracao": "2026-12-18",
   "fonte": "docs/production/production-control.json",
   "metricas": {
-    "total_specs": 24,
-    "total_pontos": 126,
+    "total_specs": 25,
+    "total_pontos": 131,
     "finalizadas": {
       "quantidade": 17,
       "pontos": 84,
-      "percentual": 66.7
+      "percentual": 64.1
     },
     "em_andamento": {
       "quantidade": 5,
       "pontos": 29,
-      "percentual": 23.0
+      "percentual": 22.1
     },
     "fila": {
-      "quantidade": 2,
-      "pontos": 13,
-      "percentual": 10.3
+      "quantidade": 3,
+      "pontos": 18,
+      "percentual": 13.7
     },
     "dependendo_alexandre": {
       "quantidade": 0,
@@ -55,13 +55,13 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 
 | Categoria | Quantidade | Pontos | % dos pontos |
 |:---|:---:|:---:|:---:|
-| ⚪ Finalizadas | 17 | 84 | 66.7% |
-| 🔴 Em Andamento | 5 | 29 | 23% |
-| 🟢 Fila | 2 | 13 | 10.3% |
+| ⚪ Finalizadas | 17 | 84 | 64.1% |
+| 🔴 Em Andamento | 5 | 29 | 22.1% |
+| 🟢 Fila | 3 | 18 | 13.7% |
 | 🟡 Dependendo de mim / Alexandre | 0 | 0 | 0% |
 | ⛔ Impedidas | 0 | 0 | 0% |
 | ➖ Inválidas / Descartadas | 0 | 0 | 0% |
-| **TOTAL** | **24** | **126** | **100%** |
+| **TOTAL** | **25** | **131** | **100%** |
 
 ## 3. Agrupamento Detalhado
 
@@ -91,9 +91,10 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 - **SPEC-0011** (Peso 3) — Versao de Backend e Frontend no cabecalho junto da hora de atualizacao e trava obrigatoria de versao/commit
 - **SPEC-0024** (Peso 5) — Pastas paralelas dentro do projeto (branch, spec e situacao)
 
-### 🟢 Fila (2 specs · 13 pontos)
+### 🟢 Fila (3 specs · 18 pontos)
 - **SPEC-0022** (Peso 5) — Diretorio base dinamico e pastas monitoradas configuraveis
 - **SPEC-0023** (Peso 8) — Filtros facetados, busca com operadores e visoes salvas
+- **SPEC-0025** (Peso 5) — Painel responde durante a varredura
 
 ### 🟡 Dependendo de mim / Alexandre (0 specs · 0 pontos)
 *(nenhuma)*
@@ -132,4 +133,5 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 | **SPEC-0022** | Diretorio base dinamico e pastas monitoradas configuraveis | 5 | 🟢 Fila | Codex | — |
 | **SPEC-0023** | Filtros facetados, busca com operadores e visoes salvas (legado: SPEC-004 (branch claude/spec-004-filtros-facetados)) | 8 | 🟢 Fila | Claude | — |
 | **SPEC-0024** | Pastas paralelas dentro do projeto (branch, spec e situacao) | 5 | 🔴 Em Andamento | Codex | — |
+| **SPEC-0025** | Painel responde durante a varredura | 5 | 🟢 Fila | Claude | — |
 
