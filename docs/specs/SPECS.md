@@ -20,14 +20,14 @@ Escala e referências em [../production/estimation-reference.md](../production/e
     "total_specs": 24,
     "total_pontos": 126,
     "finalizadas": {
-      "quantidade": 16,
-      "pontos": 79,
-      "percentual": 62.7
+      "quantidade": 17,
+      "pontos": 84,
+      "percentual": 66.7
     },
     "em_andamento": {
-      "quantidade": 6,
-      "pontos": 34,
-      "percentual": 27.0
+      "quantidade": 5,
+      "pontos": 29,
+      "percentual": 23.0
     },
     "fila": {
       "quantidade": 2,
@@ -55,8 +55,8 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 
 | Categoria | Quantidade | Pontos | % dos pontos |
 |:---|:---:|:---:|:---:|
-| ⚪ Finalizadas | 16 | 79 | 62.7% |
-| 🔴 Em Andamento | 6 | 34 | 27% |
+| ⚪ Finalizadas | 17 | 84 | 66.7% |
+| 🔴 Em Andamento | 5 | 29 | 23% |
 | 🟢 Fila | 2 | 13 | 10.3% |
 | 🟡 Dependendo de mim / Alexandre | 0 | 0 | 0% |
 | ⛔ Impedidas | 0 | 0 | 0% |
@@ -65,7 +65,7 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 
 ## 3. Agrupamento Detalhado
 
-### ⚪ Finalizadas (16 specs · 79 pontos)
+### ⚪ Finalizadas (17 specs · 84 pontos)
 - **SPEC-0001** (Peso 3) — Setup inicial e painel executivo base (AppDevelopmentControl)
 - **SPEC-0002** (Peso 5) — Saude do portfolio, SDD Maturity Score e direcao executiva (SQLite WAL, scanner, servidor LAN)
 - **SPEC-0003** (Peso 5) — Deep Executive Intelligence: stacks, metadados de continuidade, commits recentes, tripla visualizacao
@@ -82,13 +82,13 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 - **SPEC-0018** (Peso 5) — Mapa de dependencias entre specs
 - **SPEC-0019** (Peso 3) — Procurar tudo com Ctrl+K (projetos, specs, pendencias, commits, acoes)
 - **SPEC-0020** (Peso 8) — Ligacoes entre projetos (manual, ajuda e gravacao no projeto)
+- **SPEC-0021** (Peso 5) — Sugestoes de ligacoes entre projetos (deteccao automatica por niveis de prova)
 
-### 🔴 Em Andamento (6 specs · 34 pontos)
+### 🔴 Em Andamento (5 specs · 29 pontos)
 - **SPEC-0007** (Peso 8) — Dashboard consome docs/production v2: control.json, events.jsonl, baseline, reconstrucao SQLite, validacao de schema, metricas dos 11 e 12 do protocolo
 - **SPEC-0008** (Peso 5) — Testes da ingestao v2: fixtures de control/events validos e invalidos, reconstrucao do SQLite, schema, duplicidade, metricas
 - **SPEC-0010** (Peso 8) — Clareza real do portfolio, limpeza de codigo morto, snapshots, auto-scan e frontend 100% offline na LAN
 - **SPEC-0011** (Peso 3) — Versao de Backend e Frontend no cabecalho junto da hora de atualizacao e trava obrigatoria de versao/commit
-- **SPEC-0021** (Peso 5) — Sugestoes de ligacoes entre projetos (deteccao automatica por niveis de prova)
 - **SPEC-0024** (Peso 5) — Pastas paralelas dentro do projeto (branch, spec e situacao)
 
 ### 🟢 Fila (2 specs · 13 pontos)
@@ -128,7 +128,7 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 | **SPEC-0018** | Mapa de dependencias entre specs | 5 | ⚪ Finalizada | Claude | — |
 | **SPEC-0019** | Procurar tudo com Ctrl+K (projetos, specs, pendencias, commits, acoes) | 3 | ⚪ Finalizada | Claude | — |
 | **SPEC-0020** | Ligacoes entre projetos (manual, ajuda e gravacao no projeto) | 8 | ⚪ Finalizada | AGY | — |
-| **SPEC-0021** | Sugestoes de ligacoes entre projetos (deteccao automatica por niveis de prova) | 5 | 🔴 Em Andamento | AGY | — |
+| **SPEC-0021** | Sugestoes de ligacoes entre projetos (deteccao automatica por niveis de prova) | 5 | ⚪ Finalizada | AGY | — |
 | **SPEC-0022** | Diretorio base dinamico e pastas monitoradas configuraveis | 5 | 🟢 Fila | Codex | — |
 | **SPEC-0023** | Filtros facetados, busca com operadores e visoes salvas (legado: SPEC-004 (branch claude/spec-004-filtros-facetados)) | 8 | 🟢 Fila | Claude | — |
 | **SPEC-0024** | Pastas paralelas dentro do projeto (branch, spec e situacao) | 5 | 🔴 Em Andamento | Codex | — |

@@ -124,6 +124,18 @@
 
 ---
 
+## D-011 — Tempos da tela de sugestões aceitos (SPEC-0021, 2026-12-18)
+
+- **Context:** A tela de sugestões ficou acima de 300 ms na primeira troca (~440 ms) e na carga fria (~800 ms); a mediana é ~220 ms.
+- **Problem:** Atingir a meta exige gerar o visual antes, em vez de montá-lo no navegador, o que muda o painel inteiro.
+- **Options:** (1) Aceitar os tempos medidos; (2) abrir uma spec para o visual pré-montado.
+- **Decision:** Alexandre aceitou os tempos (opção 1).
+- **Reason:** O uso normal (mediana) atende a meta.
+- **Trade-offs:** A primeira abertura continua perceptivelmente mais lenta.
+- **Consequences:** SPEC-0021 concluída.
+
+---
+
 ## PENDING DECISION
 
 *(Nenhuma dúvida pendente no momento. As specs 001 e 002 estão concluídas e auditadas.)*

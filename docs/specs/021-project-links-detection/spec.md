@@ -118,6 +118,7 @@ Cada um é testável; teste e handoff citam o ID.
 - **NFR-001** A busca incremental DEVE acrescentar no máximo **10%** ao tempo da sincronização do portfólio (medido antes e depois, mesmo script, mesmos projetos) e DEVE rodar sem travar a tela.
 - **NFR-002** A tela Sugestões DEVE abrir em até **300 ms** com 100 projetos e 500 sugestões.
 - **NFR-003** "Procurar de novo neste projeto" DEVE terminar em até **3 s** num projeto de tamanho típico do portfólio (medido).
+- **Aceite (Alexandre, 18/12/2026: "aceito"):** ficam aceitos os tempos medidos acima da meta do NFR-002 (1a troca para a tela ~440 ms e carga fria da pagina ~800 ms, meta 300 ms). A mediana (~220 ms) atende. Evidencia em `evidencia/spec21/perf.md`.
 - **NFR-004** Operável só por teclado, foco visível, sem rolagem lateral em 400 px.
 - **NFR-005** Nenhum caminho fora das pastas monitoradas é lido ou guardado; `..`, atalhos e links simbólicos são recusados.
 
