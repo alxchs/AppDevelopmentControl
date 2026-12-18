@@ -483,6 +483,9 @@ export function initLinksPage(opts = {}) {
     setPageTitle('Ligações entre projetos');
     el.innerHTML = `<p class="ux-muted">Carregando ligações…</p>`;
 
+    // NFR-002: as sugestoes sao pedidas junto com as ligacoes, nao depois.
+    const prefetched = fetch('/api/link-suggestions', { cache: 'no-store' }).catch(() => null);
+
     let data;
     try {
       data = await fetchLinks();
@@ -561,6 +564,7 @@ export function initLinksPage(opts = {}) {
     const sgEl = el.querySelector('#ux-lk-suggestions');
     if (sgEl) {
       suggestionsCtrl = mountSuggestionsSection(sgEl, {
+        prefetched,
         getProjects: () => getWizardProjects(),
         onPayload: (payload) => {
           cachedSuggestions = payload;

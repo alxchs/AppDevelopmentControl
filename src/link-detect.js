@@ -273,6 +273,20 @@ function buildTargetPathRegex(targetPath) {
   return new RegExp(`(?<![A-Za-z0-9_-])${joined}${boundaryEnd}`, 'i');
 }
 
+// Um casador por caminho de alvo: a regex e compilada uma vez, e a ultima pasta do caminho serve de
+// filtro barato (qualquer casamento da regex contem esse trecho).
+const pathMatchers = new Map();
+function targetPathMatcher(targetPath) {
+  let matcher = pathMatchers.get(targetPath);
+  if (matcher === undefined) {
+    const re = buildTargetPathRegex(targetPath);
+    const needle = normalizePosixPath(targetPath).split('/').filter(Boolean).pop() || '';
+    matcher = re ? { re, needle: needle.toLowerCase() } : null;
+    pathMatchers.set(targetPath, matcher);
+  }
+  return matcher;
+}
+
 function lineNumberAt(text, index) {
   let line = 1;
   for (let i = 0; i < index && i < text.length; i++) {
@@ -382,10 +396,11 @@ export function findEvidence(texto, rel, ctx = {}) {
   const pathLevel = cls === 'doc' ? 'cited_in_doc' : 'confirmed_in_code';
   const isMainDoc = cls === 'doc' && NAME_MENTION_DOCS_RE.test(base);
 
+  const lowerText = text.toLowerCase();
   for (const t of targets) {
-    const pathRe = buildTargetPathRegex(t.path || '');
-    if (pathRe) {
-      const pm = pathRe.exec(text);
+    const matcher = targetPathMatcher(t.path || '');
+    if (matcher && lowerText.includes(matcher.needle)) {
+      const pm = matcher.re.exec(text);
       if (pm) {
         pushEv(t.name, pathLevel, 'path', pm.index, pm[0].length);
         continue;
@@ -393,7 +408,7 @@ export function findEvidence(texto, rel, ctx = {}) {
     }
 
     // 3. Menção só por nome: apenas em documentos principais, nomes com 6+ letras e fora de palavras comuns
-    if (isMainDoc && t.name.length >= 6 && !COMMON_NAME_WORDS.has(normalizeWordKey(t.name))) {
+    if (isMainDoc && t.name.length >= 6 && text.includes(t.name) && !COMMON_NAME_WORDS.has(normalizeWordKey(t.name))) {
       const wordRe = new RegExp(`(?<![A-Za-z0-9_-])${escapeRegex(t.name)}(?![A-Za-z0-9_-])`);
       const wm = wordRe.exec(text);
       if (wm) {

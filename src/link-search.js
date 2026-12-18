@@ -14,7 +14,8 @@ const SKIP_DIRS_LOWER = new Set([...SKIP_DIRS].map((d) => d.toLowerCase()));
 
 export const MAX_FILE_BYTES = 400_000;
 export const MAX_DEPTH = 6;
-export const YIELD_EVERY_FILES = 50;
+// Maior trecho de trabalho sincrono antes de devolver o controle ao servidor.
+export const YIELD_AFTER_MS = 20;
 
 function normKeyPath(p) {
   const abs = path.resolve(String(p || ''));
@@ -203,11 +204,21 @@ function chooseCanonicalForGroup(members, commonGitDir) {
   return [...pool].sort((a, b) => a.name.localeCompare(b.name))[0];
 }
 
-async function walkProjectFiles(dir, realRoot, depth, acc, yieldCounter) {
+async function breathe(clock) {
+  if (performance.now() - clock.since >= YIELD_AFTER_MS) {
+    await new Promise((resolve) => setImmediate(resolve));
+    clock.since = performance.now();
+  }
+}
+
+// Chamadas sincronas de proposito (NFR-001): no Windows custam uma fracao das assincronas em serie.
+// Um arquivo que nao e atalho, dentro de uma pasta ja conferida por realpath, esta dentro da raiz:
+// por isso basta um lstat por arquivo (o realpath dele so e conferido antes de ler o conteudo).
+async function walkProjectFiles(dir, realRoot, depth, acc, clock) {
   if (depth > MAX_DEPTH) return;
   let ents;
   try {
-    ents = await fs.promises.readdir(dir, { withFileTypes: true });
+    ents = fs.readdirSync(dir, { withFileTypes: true });
   } catch {
     acc.errors++;
     return;
@@ -225,23 +236,19 @@ async function walkProjectFiles(dir, realRoot, depth, acc, yieldCounter) {
         acc.skippedDirs++;
         continue;
       }
-      let lst;
+      await breathe(clock);
+      let realSub;
       try {
-        lst = await fs.promises.lstat(full);
+        realSub = fs.realpathSync.native(full);
       } catch {
-        continue;
+        realSub = null;
       }
-      if (lst.isSymbolicLink()) {
-        acc.skippedLinks++;
-        continue;
-      }
-      const realSub = await safeRealpath(full);
       if (!realSub || !sameDirOrInside(realSub, realRoot)) {
         acc.skippedLinks++;
         continue;
       }
       if (depth + 1 <= MAX_DEPTH) {
-        await walkProjectFiles(realSub, realRoot, depth + 1, acc, yieldCounter);
+        await walkProjectFiles(realSub, realRoot, depth + 1, acc, clock);
       }
       continue;
     }
@@ -251,36 +258,22 @@ async function walkProjectFiles(dir, realRoot, depth, acc, yieldCounter) {
       const cls = classifyFile(rel);
       if (cls === 'ignore' || cls === 'other') continue;
 
-      let lst;
-      try {
-        lst = await fs.promises.lstat(full);
-      } catch {
-        continue;
-      }
-      if (lst.isSymbolicLink()) {
-        acc.skippedLinks++;
-        continue;
-      }
-      const realFile = await safeRealpath(full);
-      if (!realFile || !sameDirOrInside(realFile, realRoot)) {
-        acc.skippedLinks++;
-        continue;
-      }
+      await breathe(clock);
       let st;
       try {
-        st = await fs.promises.stat(realFile);
+        st = fs.lstatSync(full);
       } catch {
+        continue;
+      }
+      if (st.isSymbolicLink()) {
+        acc.skippedLinks++;
         continue;
       }
       if (st.size > MAX_FILE_BYTES) {
         acc.skippedLarge++;
         continue;
       }
-      yieldCounter.count++;
-      if (yieldCounter.count % YIELD_EVERY_FILES === 0) {
-        await new Promise((resolve) => setImmediate(resolve));
-      }
-      acc.eligible.push({ rel, realFile, size: st.size, mtimeMs: st.mtimeMs });
+      acc.eligible.push({ rel, full, size: st.size, mtimeMs: st.mtimeMs });
     }
   }
 }
@@ -361,7 +354,7 @@ export async function searchPortfolioLinks({
     durationMs: 0,
   };
   const projectStats = [];
-  const yieldCounter = { count: 0 };
+  const clock = { since: performance.now() };
 
   for (let idx = 0; idx < scanList.length; idx++) {
     const p = scanList[idx];
@@ -425,7 +418,7 @@ export async function searchPortfolioLinks({
       skippedLinks: 0,
       errors: 0,
     };
-    await walkProjectFiles(realRoot, realRoot, 0, walkAcc, yieldCounter);
+    await walkProjectFiles(realRoot, realRoot, 0, walkAcc, clock);
 
     pStats.skippedLarge = walkAcc.skippedLarge;
     pStats.skippedDirs = walkAcc.skippedDirs;
@@ -445,9 +438,14 @@ export async function searchPortfolioLinks({
         const kept = prevByFile.get(f.rel);
         if (kept) projectEvidence.push(...kept);
       } else {
+        const realFile = await safeRealpath(f.full);
+        if (!realFile || !sameDirOrInside(realFile, realRoot)) {
+          pStats.skippedLinks++;
+          continue;
+        }
         let text;
         try {
-          text = await fs.promises.readFile(f.realFile, 'utf8');
+          text = await fs.promises.readFile(realFile, 'utf8');
         } catch {
           pStats.errors++;
           continue;
@@ -465,9 +463,6 @@ export async function searchPortfolioLinks({
         }
         newFilesMap.set(f.rel, { size: f.size, mtimeMs: f.mtimeMs });
         pStats.filesRead++;
-        if (pStats.filesRead % YIELD_EVERY_FILES === 0) {
-          await new Promise((resolve) => setImmediate(resolve));
-        }
         for (const ev of evs) {
           projectEvidence.push(ev);
         }
@@ -477,12 +472,20 @@ export async function searchPortfolioLinks({
     const remotes = await readGitRemotes(p.commonGitDir, allowedRoots);
     pStats.durationMs = +(performance.now() - pStart).toFixed(2);
 
-    await repo.saveProjectSearch(p.name, {
-      files: newFilesMap,
-      evidence: projectEvidence,
-      remotes,
-      stats: pStats,
-    });
+    // Projeto sem nenhuma mudanca: regrava so o resumo da execucao, nao a lista de arquivos e provas.
+    const unchanged = !fullInvalidate && !onlyProject
+      && pStats.filesRead === 0 && pStats.errors === 0
+      && newFilesMap.size === cachedFiles.size;
+    if (unchanged && typeof repo.saveProjectRun === 'function') {
+      await repo.saveProjectRun(p.name, { remotes, stats: pStats });
+    } else {
+      await repo.saveProjectSearch(p.name, {
+        files: newFilesMap,
+        evidence: projectEvidence,
+        remotes,
+        stats: pStats,
+      });
+    }
 
     totalStats.projectsScanned++;
     totalStats.filesRead += pStats.filesRead;

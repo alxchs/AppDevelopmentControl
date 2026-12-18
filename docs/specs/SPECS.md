@@ -14,7 +14,7 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 {
   "projeto": "AppDevelopmentControl",
   "versao_atual": "1.0.0 (package.json)",
-  "data_extracao": "2026-12-17",
+  "data_extracao": "2026-12-18",
   "fonte": "docs/production/production-control.json",
   "metricas": {
     "total_specs": 23,

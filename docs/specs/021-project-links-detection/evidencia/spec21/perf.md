@@ -244,3 +244,23 @@ Detalhes de AC-24 verificados na saída do portfólio real:
    - Com 100 projetos e 500 sugestões (370 cartões), `GET /api/link-suggestions` ficou em **18,85 ms** (fria **51,14 ms**) e a mediana das trocas de rota `#/` → `#/links` ficou em **249,90 ms**, porém a **1ª troca de rota (`368,20 ms`)** e a **carga fria completa (`656,29 ms`)** passaram de 300 ms por renderizar todos os 370 cartões no DOM de uma vez e depender do carregamento sequencial de `fetchLinks()` antes de montar a seção `#ux-lk-suggestions`.
 3. **NFR-003 em repositório muito grande (`winmerge`, 2.887 arquivos: `5.446,55 ms` vs alvo `≤ 3.000 ms`):**
    - Para projeto típico (`Kyra Solar Control`, 36 arquivos), o `rescan` levou **112,32 ms** via HTTP (**PASSA**). Para o caso extremo `winmerge` (2.887 arquivos elegíveis, código de terceiro), a releitura completa levou **5.446,55 ms**.
+
+---
+
+## 7. T13: otimização (17/12/2026, Claude) — BE 1.8.1, FE 1.11.1
+
+Mesmo script (`tools/perf/spec21-search.mjs`), antes = `cae2bc6`, depois = branch `claude/spec-0021-perf`. Máquina ocupada com outras sessões durante as medições: os tempos absolutos variam muito entre rodadas (varredura do portfólio de 54 s a 110 s, contra 28 s no T11).
+
+| Requisito | Antes (todas as rodadas) | Depois (código final) | Situação |
+|---|---|---|---|
+| NFR-001, busca incremental / varredura (`--real`) | 19,13% · 16,52% · 33,14% | **4,44%** (2,9 / 4,9 / 8,1 s contra 110 s) | **PASSA** (≤ 10%) |
+| NFR-001 (`--fixture-nfr`) | 1,83% (T11) | 1,28% | PASSA |
+| NFR-002, abrir a tela, mediana de 3 trocas de rota (`--scale`, 3 rodadas) | 594 · 526 · 501 ms | **235 · 212 · 218 ms** | **PASSA** na mediana (≤ 300 ms) |
+| NFR-002, 1ª troca de rota | 644 · 807 · 653 ms | 427 · 464 · 437 ms | **NÃO PASSA** |
+| NFR-002, carga fria da página inteira | 1316 · 1246 · 1127 ms | 1585 · 780 · 798 ms | **NÃO PASSA** |
+| NFR-003, projeto típico | 135 a 198 ms | 126 a 689 ms | PASSA (≤ 3 s) |
+| NFR-003, maior projeto (`winmerge`, fora do "tamanho típico") | 9,8 · 12,5 · 13,6 s | 7,1 s e 13,5 s | acima de 3 s; ganho não firme |
+
+O que mudou: um `lstat` por arquivo em vez de `lstat` + `realpath` + `stat` (o `realpath` continua obrigatório antes de ler o conteúdo); projeto sem mudança só regrava o resumo da execução; expressão de caminho compilada uma vez por alvo, com filtro pelo nome da pasta; cartões fora da tela sem layout (`content-visibility`); sugestões pedidas junto com as ligações e sem descartar a primeira resposta.
+
+Carga fria: perfil de CPU mostra o compilador Tailwind carregado no navegador (`vendor/tailwindcss.min.js`) como maior custo; a página só começa a pedir dados por volta de 600 ms, antes de qualquer código desta tela. Resolver é gerar o CSS antes (mudança no painel inteiro), fora desta spec.

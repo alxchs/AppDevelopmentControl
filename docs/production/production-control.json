@@ -8,7 +8,7 @@
     "status": "active",
     "migration_status": "migrated",
     "baseline_at": "2026-11-13T10:00:00-03:00",
-    "last_updated_at": "2026-12-17T21:00:00-03:00",
+    "last_updated_at": "2026-12-18T00:30:00-03:00",
     "last_updated_by": "Claude"
   },
   "summary": {
@@ -1245,7 +1245,7 @@
         "documentation": 100,
         "overall_rule": "media simples das 4 dimensoes"
       },
-      "progress_note": "Auditada pela Claude e integrada na main em 17/12/2026 (BE 1.8.0, FE 1.11.0). Falta decisao do Alexandre sobre os requisitos de desempenho nao atendidos no portfolio real: NFR-001 18,78% (meta 10%), NFR-002 656 ms na carga fria (meta 300 ms), NFR-003 5,4 s no maior projeto (meta 3 s). NOT TESTED: outro computador da rede.",
+      "progress_note": "Integrada na main e enviada ao GitHub em 17/12/2026. T13 (branch claude/spec-0021-perf, BE 1.8.1, FE 1.11.1) levou NFR-001 a 4,44% e a mediana de abertura da tela a ~220 ms. Seguem sem atender: 1a troca de rota (~440 ms) e carga fria (~800 ms) do NFR-002, por causa do Tailwind no navegador; maior projeto (winmerge) acima de 3 s. Aguarda aceite do Alexandre.",
       "evidence": [
         {
           "kind": "doc",

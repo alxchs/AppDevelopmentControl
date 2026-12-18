@@ -764,6 +764,8 @@ body.ux-k-open { overflow: hidden; }
 .ux-sg-name-group { margin-top: 8px; padding-top: 12px; border-top: 1px dashed var(--ux-line-strong); display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .ux-sg-subhead { margin: 0; font-size: 14px; font-weight: 600; color: var(--ux-muted); }
 .ux-sg-card { background: var(--ux-surface); border: 1px solid var(--ux-line); border-left: 3px solid var(--ux-info); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 100%; }
+/* NFR-002: cartoes fora da tela nao custam layout nem pintura. */
+.ux-sg-card { content-visibility: auto; contain-intrinsic-size: auto 260px; }
 .ux-sg-card.is-name-only { opacity: .88; border-left-color: var(--ux-line-strong); background: var(--ux-surface-2); }
 .ux-sg-card-common { grid-column: 1 / -1; }
 .ux-sg-card-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

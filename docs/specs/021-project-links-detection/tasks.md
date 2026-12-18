@@ -75,3 +75,7 @@ Ordem (METODO §26): provedoras primeiro. T1 e T2 alimentam tudo; T3 é independ
   - Atualizar `production-control.json` (SPEC-0021 `in_validation`, progresso por dimensão com base nos testes), `production-events.jsonl`, `SPECS.md`, `AGENT_CONTEXT.md` e o handoff `docs/agents/handoffs/2026-12-09_0355_agy_spec-0021-sugestoes.md` com o estado **por AC** e os `NOT TESTED` (acesso real de outro computador da rede; uso por algumas semanas para a taxa de aceite).
   - Registrar os `DISCOVERY`: o escâner ignora `AppDevelopmentControl` e lista cópias órfãs como projeto; trecho de prova visível pela LAN (R-3); rotas antigas com CORS `*` e sem guarda (da 0020).
   - **Pronto:** `Validar-Producao.ps1` OK; `npm test` verde; árvore limpa. **Entrega à `main` e publicação só com o pedido do Alexandre** (`/commit-push`, `/merge push`, `/deploy` ou `/ship-`).
+
+- [x] **T13 — Otimizar os números abertos no T11** (NFR-001, NFR-002, NFR-003) — pedido do Alexandre em 17/12/2026 ("Otimizar"); executada pela Claude
+  - Antes e depois em `evidencia/spec21/perf.md` §7. Teste `test/test_suggestions_perf_spec21.mjs` (falha no código anterior, passa no novo).
+  - Fica aberto: 1ª troca de rota e carga fria do NFR-002; maior projeto do portfólio no NFR-003.

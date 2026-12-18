@@ -737,7 +737,9 @@ export function mountSuggestionsSection(container, opts = {}) {
     const seq = ++state.loadSeq;
     state.loading = true;
     try {
-      const res = await fetch('/api/link-suggestions', { cache: 'no-store' });
+      const early = opts.prefetched;
+      opts.prefetched = null;
+      const res = (early && await early) || await fetch('/api/link-suggestions', { cache: 'no-store' });
       if (!res.ok) throw new Error('Falha ao carregar sugestões.');
       const data = await res.json();
       if (seq !== state.loadSeq || state.destroyed || !container.isConnected) return;
@@ -1024,7 +1026,8 @@ export function mountSuggestionsSection(container, opts = {}) {
   load();
 
   return {
-    refresh: () => load({ keepNotice: true }),
+    // A primeira carga ainda em voo ja vai trazer o quadro atual: nao a descarte.
+    refresh: () => (!state.payload && state.loading ? undefined : load({ keepNotice: true })),
     focusUseful() {
       if (state.destroyed || !container.isConnected) return false;
       return focusSectionFallback(0);

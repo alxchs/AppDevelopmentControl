@@ -1461,34 +1461,38 @@ export class AppDb {
         insFile.run(projectName, fileRel, info.size ?? 0, info.mtimeMs ?? 0);
       }
 
-      this.prepareCached(`
-        INSERT INTO link_search_runs (
-          run_kind, project_name, files_read, files_cached, skipped_large, skipped_dirs, skipped_links,
-          errors, duration_ms, remotes_json, ran_at
-        ) VALUES ('project', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(run_kind, project_name) DO UPDATE SET
-          files_read = excluded.files_read,
-          files_cached = excluded.files_cached,
-          skipped_large = excluded.skipped_large,
-          skipped_dirs = excluded.skipped_dirs,
-          skipped_links = excluded.skipped_links,
-          errors = excluded.errors,
-          duration_ms = excluded.duration_ms,
-          remotes_json = excluded.remotes_json,
-          ran_at = excluded.ran_at
-      `).run(
-        projectName,
-        stats.filesRead ?? 0,
-        stats.filesCached ?? 0,
-        stats.skippedLarge ?? 0,
-        stats.skippedDirs ?? 0,
-        stats.skippedLinks ?? 0,
-        stats.errors ?? 0,
-        stats.durationMs ?? 0,
-        JSON.stringify(remotes || []),
-        now
-      );
+      this.saveProjectRun(projectName, { remotes, stats, ranAt: now });
     });
+  }
+
+  saveProjectRun(projectName, { remotes = [], stats = {}, ranAt = new Date().toISOString() } = {}) {
+    this.prepareCached(`
+      INSERT INTO link_search_runs (
+        run_kind, project_name, files_read, files_cached, skipped_large, skipped_dirs, skipped_links,
+        errors, duration_ms, remotes_json, ran_at
+      ) VALUES ('project', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(run_kind, project_name) DO UPDATE SET
+        files_read = excluded.files_read,
+        files_cached = excluded.files_cached,
+        skipped_large = excluded.skipped_large,
+        skipped_dirs = excluded.skipped_dirs,
+        skipped_links = excluded.skipped_links,
+        errors = excluded.errors,
+        duration_ms = excluded.duration_ms,
+        remotes_json = excluded.remotes_json,
+        ran_at = excluded.ran_at
+    `).run(
+      projectName,
+      stats.filesRead ?? 0,
+      stats.filesCached ?? 0,
+      stats.skippedLarge ?? 0,
+      stats.skippedDirs ?? 0,
+      stats.skippedLinks ?? 0,
+      stats.errors ?? 0,
+      stats.durationMs ?? 0,
+      JSON.stringify(remotes || []),
+      ranAt
+    );
   }
 
   saveRemoteEvidence(list = []) {
@@ -1647,6 +1651,7 @@ export class AppDb {
       getProjectEvidence: (name) => this.getProjectEvidence(name),
       getProjectRemotes: (name) => this.getProjectRemotes(name),
       saveProjectSearch: (name, payload) => this.saveProjectSearch(name, payload),
+      saveProjectRun: (name, payload) => this.saveProjectRun(name, payload),
       saveRemoteEvidence: (list) => this.saveRemoteEvidence(list),
       getAllEvidence: () => this.getAllLinkEvidence(),
       purgeRemovedProjects: (names) => this.purgeRemovedLinkProjects(names),
