@@ -20,14 +20,14 @@ Escala e referências em [../production/estimation-reference.md](../production/e
     "total_specs": 24,
     "total_pontos": 126,
     "finalizadas": {
-      "quantidade": 15,
-      "pontos": 74,
-      "percentual": 58.7
+      "quantidade": 16,
+      "pontos": 79,
+      "percentual": 62.7
     },
     "em_andamento": {
-      "quantidade": 7,
-      "pontos": 39,
-      "percentual": 31.0
+      "quantidade": 6,
+      "pontos": 34,
+      "percentual": 27.0
     },
     "fila": {
       "quantidade": 2,
@@ -55,8 +55,8 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 
 | Categoria | Quantidade | Pontos | % dos pontos |
 |:---|:---:|:---:|:---:|
-| ⚪ Finalizadas | 15 | 74 | 58.7% |
-| 🔴 Em Andamento | 7 | 39 | 31% |
+| ⚪ Finalizadas | 16 | 79 | 62.7% |
+| 🔴 Em Andamento | 6 | 34 | 27% |
 | 🟢 Fila | 2 | 13 | 10.3% |
 | 🟡 Dependendo de mim / Alexandre | 0 | 0 | 0% |
 | ⛔ Impedidas | 0 | 0 | 0% |
@@ -65,13 +65,14 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 
 ## 3. Agrupamento Detalhado
 
-### ⚪ Finalizadas (15 specs · 74 pontos)
+### ⚪ Finalizadas (16 specs · 79 pontos)
 - **SPEC-0001** (Peso 3) — Setup inicial e painel executivo base (AppDevelopmentControl)
 - **SPEC-0002** (Peso 5) — Saude do portfolio, SDD Maturity Score e direcao executiva (SQLite WAL, scanner, servidor LAN)
 - **SPEC-0003** (Peso 5) — Deep Executive Intelligence: stacks, metadados de continuidade, commits recentes, tripla visualizacao
 - **SPEC-0004** (Peso 3) — Project Spotlight, seletor rapido, funil de estagios e stepper de specs
 - **SPEC-0005** (Peso 5) — Veracidade dos dados: binds SQL, falsos positivos de acoes do Alexandre, resiliencia documental
 - **SPEC-0006** (Peso 3) — Ingestao nativa de SPECS.md e pesos de dificuldade (Fibonacci) na dashboard
+- **SPEC-0009** (Peso 5) — Prevenção de memory leaks, resiliência do servidor HTTP e proteção contra violação de acesso
 - **SPEC-0012** (Peso 5) — Novo visual da dashboard: frase-resumo, Esperando voce, lista agrupada por situacao e gaveta de detalhe
 - **SPEC-0013** (Peso 8) — Pagina do projeto e leitor de specs (spec, plano e tarefas abertos no painel)
 - **SPEC-0014** (Peso 5) — Temas claros e escuros com troca na hora (6 temas, Oceano profundo padrao)
@@ -82,10 +83,9 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 - **SPEC-0019** (Peso 3) — Procurar tudo com Ctrl+K (projetos, specs, pendencias, commits, acoes)
 - **SPEC-0020** (Peso 8) — Ligacoes entre projetos (manual, ajuda e gravacao no projeto)
 
-### 🔴 Em Andamento (7 specs · 39 pontos)
+### 🔴 Em Andamento (6 specs · 34 pontos)
 - **SPEC-0007** (Peso 8) — Dashboard consome docs/production v2: control.json, events.jsonl, baseline, reconstrucao SQLite, validacao de schema, metricas dos 11 e 12 do protocolo
 - **SPEC-0008** (Peso 5) — Testes da ingestao v2: fixtures de control/events validos e invalidos, reconstrucao do SQLite, schema, duplicidade, metricas
-- **SPEC-0009** (Peso 5) — Prevenção de memory leaks, resiliência do servidor HTTP e proteção contra violação de acesso
 - **SPEC-0010** (Peso 8) — Clareza real do portfolio, limpeza de codigo morto, snapshots, auto-scan e frontend 100% offline na LAN
 - **SPEC-0011** (Peso 3) — Versao de Backend e Frontend no cabecalho junto da hora de atualizacao e trava obrigatoria de versao/commit
 - **SPEC-0021** (Peso 5) — Sugestoes de ligacoes entre projetos (deteccao automatica por niveis de prova)
@@ -116,7 +116,7 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 | **SPEC-0006** | Ingestao nativa de SPECS.md e pesos de dificuldade (Fibonacci) na dashboard (legado: Spec 006) | 3 | ⚪ Finalizada | AGY | `8f20b5e` |
 | **SPEC-0007** | Dashboard consome docs/production v2: control.json, events.jsonl, baseline, reconstrucao SQLite, validacao de schema, metricas dos 11 e 12 do protocolo | 8 | 🔴 Em Andamento | claude | `fa23af1` |
 | **SPEC-0008** | Testes da ingestao v2: fixtures de control/events validos e invalidos, reconstrucao do SQLite, schema, duplicidade, metricas | 5 | 🔴 Em Andamento | claude | `8abb739` |
-| **SPEC-0009** | Prevenção de memory leaks, resiliência do servidor HTTP e proteção contra violação de acesso | 5 | 🔴 Em Andamento | AGY | `34c8101` |
+| **SPEC-0009** | Prevenção de memory leaks, resiliência do servidor HTTP e proteção contra violação de acesso | 5 | ⚪ Finalizada | AGY | `34c8101` |
 | **SPEC-0010** | Clareza real do portfolio, limpeza de codigo morto, snapshots, auto-scan e frontend 100% offline na LAN | 8 | 🔴 Em Andamento | AGY | — |
 | **SPEC-0011** | Versao de Backend e Frontend no cabecalho junto da hora de atualizacao e trava obrigatoria de versao/commit | 3 | 🔴 Em Andamento | AGY | — |
 | **SPEC-0012** | Novo visual da dashboard: frase-resumo, Esperando voce, lista agrupada por situacao e gaveta de detalhe | 5 | ⚪ Finalizada | AGY | — |

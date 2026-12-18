@@ -8,31 +8,31 @@
     "status": "active",
     "migration_status": "migrated",
     "baseline_at": "2026-11-13T10:00:00-03:00",
-    "last_updated_at": "2026-12-18T00:30:00-03:00",
+    "last_updated_at": "2026-12-18T13:20:00-03:00",
     "last_updated_by": "Claude"
   },
   "summary": {
     "spec_count": 24,
     "task_count": null,
     "status_counts": {
-      "completed": 15,
-      "in_validation": 7,
+      "completed": 16,
+      "in_validation": 6,
       "not_started": 2
     },
     "total_points": 126,
-    "completed_points_equivalent": 74,
-    "remaining_points": 52,
+    "completed_points_equivalent": 79,
+    "remaining_points": 47,
     "original_estimate_hours": 42,
     "current_estimate_hours": 42,
     "actual_hours": null,
     "remaining_estimate_hours": 0,
     "hours_note": "horas existem para SPEC-0007 (24), SPEC-0008 (10) e SPEC-0009 (8); specs legadas 0001 a 0006 com horas desconhecidas",
-    "development_percent": 100,
-    "test_validation_percent": 95,
-    "integration_percent": 88,
-    "documentation_percent": 100,
-    "overall_percent": 96,
-    "percent_rule": "ponderado por pontos sobre as 9 SPECs",
+    "development_percent": 86,
+    "test_validation_percent": 84,
+    "integration_percent": 86,
+    "documentation_percent": 91,
+    "overall_percent": 87,
+    "percent_rule": "ponderado por pontos sobre as 24 SPECs; overall = media simples das 4 dimensoes",
     "data_confidence": "high"
   },
   "specs": [
@@ -407,11 +407,11 @@
       "progress": {
         "development": 100,
         "test_validation": 90,
-        "integration": 0,
+        "integration": 100,
         "documentation": 100,
         "overall_rule": "media simples das 4 dimensoes"
       },
-      "progress_note": "T0 a T12 implementadas na branch feature/ingestao-producao-v2 (sem push, sem merge na main). Falta: abrir a Dashboard e usar o selo/painel (NOT TESTED; teste de tela so depois das 23:59 e sem roubar foco) e a integracao na main (so por palavra-chave do Alexandre).",
+      "progress_note": "T0 a T12 implementadas na branch feature/ingestao-producao-v2 (sem push, sem merge na main). Falta: abrir a Dashboard e usar o selo/painel (NOT TESTED; teste de tela so depois das 23:59 e sem roubar foco) e a integracao na main (so por palavra-chave do Alexandre). 18/12/2026: codigo confirmado na origin/main (desde c339e7d) e npm test verde em a898b32; resta a conferencia na tela.",
       "evidence": [
         {
           "kind": "commit",
@@ -484,11 +484,11 @@
       "progress": {
         "development": 100,
         "test_validation": 90,
-        "integration": 0,
+        "integration": 100,
         "documentation": 100,
         "overall_rule": "media simples das 4 dimensoes"
       },
-      "progress_note": "Suite test/test_production_v2.mjs (78 aprovados, 0 reprovados, 1 pulado: abrir a UI) encadeada no npm test. Mutacao manual feita (3 defeitos detectados). Valida a SPEC-0007, que ainda espera a prova de tela.",
+      "progress_note": "Suite test/test_production_v2.mjs (78 aprovados, 0 reprovados, 1 pulado: abrir a UI) encadeada no npm test. Mutacao manual feita (3 defeitos detectados). Valida a SPEC-0007, que ainda espera a prova de tela. 18/12/2026: codigo confirmado na origin/main (desde c339e7d) e npm test verde em a898b32; resta a conferencia na tela.",
       "evidence": [
         {
           "kind": "commit",
@@ -531,15 +531,18 @@
       "validates": [
         "SPEC-0007"
       ],
-      "migration_status": "in_validation"
+      "migration_status": "in_validation",
+      "depends_on": [
+        "SPEC-0007"
+      ]
     },
     {
       "id": "SPEC-0009",
       "legacy_ids": [],
       "title": "Prevenção de memory leaks, resiliência do servidor HTTP e proteção contra violação de acesso",
       "type": "bugfix",
-      "state": "in_validation",
-      "category": "em_andamento",
+      "state": "completed",
+      "category": "finalizadas",
       "priority": "high",
       "owner": "AGY",
       "points": 5,
@@ -560,7 +563,7 @@
         "documentation": 100,
         "overall_rule": "media simples das 4 dimensoes"
       },
-      "progress_note": "T1 a T5 concluidas. T1 (stmtCache e close em src/db.js), T2 (servidor HTTP blindado contra traversal, DOS, ADS, 413 e stream abort), T3 (spawnSync e scanSingleProject em src/scanner.js), T4 (test/test_security_resilience.mjs 8/8 ACs aprovados), T5 (controle v2 e SPECS.md atualizados).",
+      "progress_note": "T1 a T5 concluidas. T1 (stmtCache e close em src/db.js), T2 (servidor HTTP blindado contra traversal, DOS, ADS, 413 e stream abort), T3 (spawnSync e scanSingleProject em src/scanner.js), T4 (test/test_security_resilience.mjs 8/8 ACs aprovados), T5 (controle v2 e SPECS.md atualizados). 18/12/2026: T1 a T5 concluidas, codigo na origin/main e suite de seguranca verde no npm test.",
       "evidence": [
         {
           "kind": "doc",
@@ -632,11 +635,11 @@
       "progress": {
         "development": 100,
         "test_validation": 100,
-        "integration": 90,
+        "integration": 100,
         "documentation": 100,
         "overall_rule": "media simples das 4 dimensoes"
       },
-      "progress_note": "T1 a T6 concluidas. npm test 100% verde (test_all, test_production_v2, test_security_resilience, test_clarity_spec10). Aguarda apenas validacao visual no navegador e merge para main.",
+      "progress_note": "T1 a T6 concluidas. npm test 100% verde (test_all, test_production_v2, test_security_resilience, test_clarity_spec10). Aguarda apenas validacao visual no navegador e merge para main. 18/12/2026: codigo confirmado na origin/main (desde f1a35cb) e npm test verde em a898b32; resta a conferencia na tela.",
       "evidence": [
         {
           "kind": "doc",
@@ -686,11 +689,11 @@
       "progress": {
         "development": 100,
         "test_validation": 100,
-        "integration": 90,
+        "integration": 100,
         "documentation": 100,
         "overall_rule": "media simples das 4 dimensoes"
       },
-      "progress_note": "T1-T5 implementadas (BE v1.1.0, FE v1.1.0, check-version-bump.mjs e publish.ps1). Aguardando integracao na main e publicacao.",
+      "progress_note": "T1-T5 implementadas (BE v1.1.0, FE v1.1.0, check-version-bump.mjs e publish.ps1). Aguardando integracao na main e publicacao. 18/12/2026: codigo confirmado na origin/main (desde e62c66d) e npm test verde em a898b32; resta a conferencia na tela.",
       "evidence": [
         {
           "kind": "doc",
@@ -810,7 +813,10 @@
         "docs/specs/013-project-page-spec-reader/plan.md",
         "docs/specs/013-project-page-spec-reader/tasks.md"
       ],
-      "migration_status": "native_v2"
+      "migration_status": "native_v2",
+      "depends_on": [
+        "SPEC-0014"
+      ]
     },
     {
       "id": "SPEC-0014",
@@ -921,7 +927,11 @@
         "docs/specs/015-waiting-inbox-triage/plan.md",
         "docs/specs/015-waiting-inbox-triage/tasks.md"
       ],
-      "migration_status": "native_v2"
+      "migration_status": "native_v2",
+      "depends_on": [
+        "SPEC-0014",
+        "SPEC-0013"
+      ]
     },
     {
       "id": "SPEC-0016",
@@ -978,7 +988,11 @@
         "docs/specs/016-portfolio-radar/plan.md",
         "docs/specs/016-portfolio-radar/tasks.md"
       ],
-      "migration_status": "native_v2"
+      "migration_status": "native_v2",
+      "depends_on": [
+        "SPEC-0014",
+        "SPEC-0015"
+      ]
     },
     {
       "id": "SPEC-0017",
@@ -1035,7 +1049,11 @@
         "docs/specs/017-activity-timeline/plan.md",
         "docs/specs/017-activity-timeline/tasks.md"
       ],
-      "migration_status": "native_v2"
+      "migration_status": "native_v2",
+      "depends_on": [
+        "SPEC-0014",
+        "SPEC-0013"
+      ]
     },
     {
       "id": "SPEC-0018",
@@ -1092,7 +1110,11 @@
         "docs/specs/018-dependency-map/plan.md",
         "docs/specs/018-dependency-map/tasks.md"
       ],
-      "migration_status": "native_v2"
+      "migration_status": "native_v2",
+      "depends_on": [
+        "SPEC-0014",
+        "SPEC-0013"
+      ]
     },
     {
       "id": "SPEC-0019",
@@ -1149,7 +1171,11 @@
         "docs/specs/019-command-palette/plan.md",
         "docs/specs/019-command-palette/tasks.md"
       ],
-      "migration_status": "native_v2"
+      "migration_status": "native_v2",
+      "depends_on": [
+        "SPEC-0014",
+        "SPEC-0013"
+      ]
     },
     {
       "id": "SPEC-0020",
@@ -1216,7 +1242,11 @@
         "docs/specs/020-project-links/plan.md",
         "docs/specs/020-project-links/tasks.md"
       ],
-      "migration_status": "native_v2"
+      "migration_status": "native_v2",
+      "depends_on": [
+        "SPEC-0018",
+        "SPEC-0013"
+      ]
     },
     {
       "id": "SPEC-0021",
@@ -1245,7 +1275,7 @@
         "documentation": 100,
         "overall_rule": "media simples das 4 dimensoes"
       },
-      "progress_note": "Integrada na main e enviada ao GitHub em 17/12/2026. T13 (branch claude/spec-0021-perf, BE 1.8.1, FE 1.11.1) levou NFR-001 a 4,44% e a mediana de abertura da tela a ~220 ms. Seguem sem atender: 1a troca de rota (~440 ms) e carga fria (~800 ms) do NFR-002, por causa do Tailwind no navegador; maior projeto (winmerge) acima de 3 s. Aguarda aceite do Alexandre.",
+      "progress_note": "Integrada, enviada ao GitHub e publicada em 18/12/2026 (a898b32, BE 1.8.1, FE 1.11.1), inclusive a T13. Seguem sem atender: 1a troca de rota (~440 ms) e carga fria (~800 ms) do NFR-002, por causa do Tailwind no navegador; maior projeto (winmerge) acima de 3 s no NFR-003. Aguarda o aceite do Alexandre.",
       "evidence": [
         {
           "kind": "doc",
@@ -1323,7 +1353,10 @@
         "docs/specs/021-project-links-detection/plan.md",
         "docs/specs/021-project-links-detection/tasks.md"
       ],
-      "migration_status": "native_v2"
+      "migration_status": "native_v2",
+      "depends_on": [
+        "SPEC-0020"
+      ]
     },
     {
       "id": "SPEC-0022",
@@ -1361,13 +1394,18 @@
         }
       ],
       "blockers": [],
-      "dependencies": ["SPEC-0024"],
+      "dependencies": [
+        "SPEC-0024"
+      ],
       "source_files": [
         "docs/specs/022-configurable-base-dir/spec.md",
         "docs/specs/022-configurable-base-dir/plan.md",
         "docs/specs/022-configurable-base-dir/tasks.md"
       ],
-      "migration_status": "native_v2"
+      "migration_status": "native_v2",
+      "depends_on": [
+        "SPEC-0024"
+      ]
     },
     {
       "id": "SPEC-0023",
@@ -1538,13 +1576,13 @@
       "text": "SPEC-0006: tasks.md com caixas [ ] apesar de codigo integrado no commit 8f20b5e; T5 sem evidencia."
     },
     {
-      "severity": "info",
-      "text": "Testes nao reexecutados na migracao (sem runners por regra de foco)."
+      "severity": "warning",
+      "text": "Painel nao responde durante a varredura (83 s medidos em 18/12/2026, a cada 10 min); ainda sem SPEC."
     }
   ],
   "decisions_required": [],
   "audit": {
-    "last_incremental_audit_at": "2026-11-14T00:45:00-03:00",
+    "last_incremental_audit_at": "2026-12-18T13:20:00-03:00",
     "last_full_audit_at": "2026-11-13T10:00:00-03:00",
     "unreconciled_changes": 0,
     "evidence_coverage_percent": 100
