@@ -116,8 +116,22 @@ export class AppDb {
         name TEXT NOT NULL,
         path TEXT NOT NULL,
         branch TEXT,
+        type TEXT DEFAULT 'worktree',
+        head TEXT,
+        ahead INTEGER DEFAULT 0,
+        behind INTEGER DEFAULT 0,
+        last_commit_hash TEXT,
+        last_commit_message TEXT,
+        last_commit_author TEXT,
+        last_commit_date TEXT,
         uncommitted_count INTEGER DEFAULT 0,
         last_modified TEXT,
+        integration TEXT,
+        days_since_activity INTEGER,
+        creator TEXT,
+        specs_json TEXT,
+        prunable INTEGER DEFAULT 0,
+        locked INTEGER DEFAULT 0,
         UNIQUE(project_name, path)
       );
 
@@ -324,7 +338,21 @@ export class AppDb {
     ]);
 
     ensureColumns('project_worktrees', [
-      ['uncommitted_count', 'INTEGER DEFAULT 0']
+      ['uncommitted_count', 'INTEGER DEFAULT 0'],
+      ['type', "TEXT DEFAULT 'worktree'"],
+      ['head', 'TEXT'],
+      ['ahead', 'INTEGER DEFAULT 0'],
+      ['behind', 'INTEGER DEFAULT 0'],
+      ['last_commit_hash', 'TEXT'],
+      ['last_commit_message', 'TEXT'],
+      ['last_commit_author', 'TEXT'],
+      ['last_commit_date', 'TEXT'],
+      ['integration', 'TEXT'],
+      ['days_since_activity', 'INTEGER'],
+      ['creator', 'TEXT'],
+      ['specs_json', 'TEXT'],
+      ['prunable', 'INTEGER DEFAULT 0'],
+      ['locked', 'INTEGER DEFAULT 0']
     ]);
 
     this.db.exec('PRAGMA user_version = 2');
@@ -701,8 +729,17 @@ export class AppDb {
   saveWorktrees(projectName, worktrees) {
     this.prepareCached('DELETE FROM project_worktrees WHERE project_name = ?').run(projectName);
     const stmt = this.prepareCached(`
-      INSERT INTO project_worktrees (project_name, name, path, branch, uncommitted_count, last_modified)
-      VALUES (@project_name, @name, @path, @branch, @uncommitted_count, @last_modified)
+      INSERT INTO project_worktrees (
+        project_name, name, path, branch, type, head, ahead, behind,
+        last_commit_hash, last_commit_message, last_commit_author, last_commit_date,
+        uncommitted_count, last_modified, integration, days_since_activity,
+        creator, specs_json, prunable, locked
+      ) VALUES (
+        @project_name, @name, @path, @branch, @type, @head, @ahead, @behind,
+        @last_commit_hash, @last_commit_message, @last_commit_author, @last_commit_date,
+        @uncommitted_count, @last_modified, @integration, @days_since_activity,
+        @creator, @specs_json, @prunable, @locked
+      )
     `);
     for (const w of worktrees) {
       stmt.run({
@@ -710,8 +747,22 @@ export class AppDb {
         name: w.name,
         path: w.path,
         branch: w.branch || 'main',
+        type: w.type || 'worktree',
+        head: w.head || null,
+        ahead: w.ahead ?? null,
+        behind: w.behind ?? null,
+        last_commit_hash: w.lastCommit?.hash || null,
+        last_commit_message: w.lastCommit?.message || null,
+        last_commit_author: w.lastCommitAuthor || null,
+        last_commit_date: w.lastCommitDate || null,
         uncommitted_count: w.uncommitted_count || 0,
-        last_modified: w.last_modified || new Date().toISOString()
+        last_modified: w.last_modified || new Date().toISOString(),
+        integration: w.integration || 'unknown',
+        days_since_activity: w.days_since_activity || null,
+        creator: w.creator || 'unknown',
+        specs_json: w.specs ? JSON.stringify(w.specs) : null,
+        prunable: w.prunable ? 1 : 0,
+        locked: w.locked ? 1 : 0
       });
     }
   }
@@ -903,7 +954,10 @@ export class AppDb {
       this.db.prepare('DELETE FROM projects_fts WHERE project_name = ?').run(projectName);
       const specsContent = (specsList || []).map(s => `${s.spec_id} ${s.spec_name} ${s.summary}`).join(' ');
       const actionsContent = (actionsList || []).map(a => `${a.title} ${a.snippet}`).join(' ');
-      const worktreesContent = (worktreesList || []).map(w => `${w.name} ${w.branch || ''}`).join(' ');
+      const worktreesContent = (worktreesList || []).map(w => {
+        const specsStr = w.specs ? w.specs.map(s => s.specId || s.spec_id || '').join(' ') : '';
+        return `${w.name} ${w.branch || ''} ${w.type || ''} ${specsStr}`;
+      }).join(' ');
       this.db.prepare(`
         INSERT INTO projects_fts (project_name, purpose, specs_content, actions_content, worktrees_content)
         VALUES (?, ?, ?, ?, ?)
@@ -919,7 +973,10 @@ export class AppDb {
         `);
         const specsContent = (specsList || []).map(s => `${s.spec_id} ${s.spec_name} ${s.summary}`).join(' ');
         const actionsContent = (actionsList || []).map(a => `${a.title} ${a.snippet}`).join(' ');
-        const worktreesContent = (worktreesList || []).map(w => `${w.name} ${w.branch || ''}`).join(' ');
+        const worktreesContent = (worktreesList || []).map(w => {
+          const specsStr = w.specs ? w.specs.map(s => s.specId || s.spec_id || '').join(' ') : '';
+          return `${w.name} ${w.branch || ''} ${w.type || ''} ${specsStr}`;
+        }).join(' ');
         this.db.prepare(`
           INSERT INTO projects_fts (project_name, purpose, specs_content, actions_content, worktrees_content)
           VALUES (?, ?, ?, ?, ?)
@@ -990,7 +1047,13 @@ export class AppDb {
   getAllProjects() {
     const projects = this.prepareCached('SELECT * FROM projects ORDER BY name ASC').all();
     for (const p of projects) {
-      p.worktrees = this.prepareCached('SELECT * FROM project_worktrees WHERE project_name = ? ORDER BY name ASC').all(p.name);
+      const rawWorktrees = this.prepareCached('SELECT * FROM project_worktrees WHERE project_name = ? ORDER BY name ASC').all(p.name);
+      p.worktrees = rawWorktrees.map(wt => {
+        if (wt.specs_json) {
+          try { wt.specs = JSON.parse(wt.specs_json); } catch (e) { wt.specs = []; }
+        }
+        return wt;
+      });
       p.recent_commits = this.prepareCached('SELECT * FROM project_recent_commits WHERE project_name = ? ORDER BY date_iso DESC LIMIT 5').all(p.name);
       const rawSpecs = this.prepareCached('SELECT * FROM project_specs WHERE project_name = ? ORDER BY spec_id ASC').all(p.name);
       p.stepper = this.buildStepper(rawSpecs);
@@ -1003,7 +1066,13 @@ export class AppDb {
   getProjectByName(name) {
     const project = this.prepareCached('SELECT * FROM projects WHERE name = ?').get(name);
     if (!project) return null;
-    project.worktrees = this.prepareCached('SELECT * FROM project_worktrees WHERE project_name = ? ORDER BY name ASC').all(name);
+    const rawWorktrees = this.prepareCached('SELECT * FROM project_worktrees WHERE project_name = ? ORDER BY name ASC').all(name);
+    project.worktrees = rawWorktrees.map(wt => {
+      if (wt.specs_json) {
+        try { wt.specs = JSON.parse(wt.specs_json); } catch (e) { wt.specs = []; }
+      }
+      return wt;
+    });
     project.specs = this.prepareCached('SELECT * FROM project_specs WHERE project_name = ? ORDER BY spec_id ASC').all(name);
     for (const s of project.specs) {
       if (s.pending_tasks_json && typeof s.pending_tasks_json === 'string') {
@@ -1032,7 +1101,7 @@ export class AppDb {
 
   getKpis() {
     const totalProjects = this.prepareCached('SELECT COUNT(*) as count FROM projects').get()?.count ?? 0;
-    const totalWorktrees = this.prepareCached('SELECT COUNT(*) as count FROM project_worktrees').get()?.count ?? 0;
+    const totalWorktrees = this.prepareCached("SELECT COUNT(*) as count FROM project_worktrees WHERE type = 'worktree'").get()?.count ?? 0;
     const activeProjectsMonth = this.prepareCached('SELECT COUNT(*) as count FROM projects WHERE changes_30d > 0').get()?.count ?? 0;
     const totalCommits = this.prepareCached('SELECT SUM(changes_total) as sum FROM projects').get()?.sum || 0;
     const commits24h = this.prepareCached('SELECT SUM(changes_24h) as sum FROM projects').get()?.sum || 0;
@@ -1189,7 +1258,7 @@ export class AppDb {
     const projs = this.prepareCached('SELECT name, path, specs_source FROM projects ORDER BY name').all();
     const imps = this.prepareCached('SELECT project_name, project_id, status, control_path, external_links_json, links_dirty FROM production_imports').all();
     const impMap = new Map(imps.map(i => [i.project_name, i]));
-    const wts = this.prepareCached('SELECT project_name, name, path FROM project_worktrees ORDER BY name ASC').all();
+    const wts = this.prepareCached("SELECT project_name, name, path FROM project_worktrees WHERE type = 'worktree' ORDER BY name ASC").all();
     const wtMap = new Map();
     for (const w of wts) {
       if (!wtMap.has(w.project_name)) wtMap.set(w.project_name, []);

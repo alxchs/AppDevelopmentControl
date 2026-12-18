@@ -9,6 +9,7 @@ import { ProjectScanner } from '../src/scanner.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const appDir = path.resolve(__dirname, '..');
 
 console.log('=== Iniciando Suíte Completa de Testes de Segurança e Resiliência (SPEC-0009: AC-1 a AC-8) ===\n');
 
@@ -17,7 +18,7 @@ const tmpDbPath = path.join(__dirname, `test-resilience-${Date.now()}.db`);
 const testDb = new AppDb(tmpDbPath);
 const testScanner = new ProjectScanner(testDb);
 
-const server = createServer({ db: testDb, scanner: testScanner });
+const server = createServer({ db: testDb, scanner: testScanner, allowedRoots: [appDir] });
 
 server.listen(0, '127.0.0.1', async () => {
   const port = server.address().port;
@@ -143,7 +144,6 @@ server.listen(0, '127.0.0.1', async () => {
     // ---------------------------------------------------------
     console.log('\n[7/8] AC-7: Validando scanSingleProject (método e API)...');
     assert(typeof testScanner.scanSingleProject === 'function', 'scanSingleProject deve ser função em ProjectScanner');
-    const appDir = path.resolve(__dirname, '..');
     const scanned = testScanner.scanSingleProject(appDir, 'AppDevControlSelf', true);
     assert(scanned !== null && typeof scanned === 'object', 'scanSingleProject deve retornar objeto do projeto');
     assert.strictEqual(scanned.name, 'AppDevControlSelf');

@@ -12,16 +12,16 @@
     "last_updated_by": "Claude"
   },
   "summary": {
-    "spec_count": 23,
+    "spec_count": 24,
     "task_count": null,
     "status_counts": {
       "completed": 15,
-      "in_validation": 6,
+      "in_validation": 7,
       "not_started": 2
     },
-    "total_points": 121,
+    "total_points": 126,
     "completed_points_equivalent": 74,
-    "remaining_points": 47,
+    "remaining_points": 52,
     "original_estimate_hours": 42,
     "current_estimate_hours": 42,
     "actual_hours": null,
@@ -1412,6 +1412,50 @@
         "docs/specs/023-faceted-filters-and-saved-views/spec.md",
         "docs/specs/023-faceted-filters-and-saved-views/plan.md",
         "docs/specs/023-faceted-filters-and-saved-views/tasks.md"
+      ],
+      "migration_status": "native_v2"
+    },
+    {
+      "id": "SPEC-0024",
+      "legacy_ids": [],
+      "title": "Pastas paralelas dentro do projeto (branch, spec e situacao)",
+      "type": "feature",
+      "state": "in_validation",
+      "category": "em_andamento",
+      "priority": null,
+      "owner": "Codex",
+      "points": 5,
+      "points_confidence": "medium",
+      "points_justification": "Peso 5: agrupamento pelo vinculo do git, dados por pasta paralela, ligacao com spec e aba nova na pagina do projeto.",
+      "hours": {
+        "original": null,
+        "current": null,
+        "actual": null,
+        "remaining": null,
+        "actual_method": null,
+        "note": "horas nao estimadas"
+      },
+      "progress": {
+        "development": 0,
+        "test_validation": 0,
+        "integration": 0,
+        "documentation": 40,
+        "overall_rule": "media simples das 4 dimensoes"
+      },
+      "progress_note": "Spec aprovada pelo Alexandre em 17/12/2026; plan e tasks aprovados pela Claude. T1 em correcao de desempenho pela Codex; T2 a T6 pendentes.",
+      "evidence": [
+        {
+          "kind": "doc",
+          "ref": "docs/specs/024-worktree-insights/spec.md",
+          "note": "aprovada pelo Alexandre em 17/12/2026"
+        }
+      ],
+      "blockers": [],
+      "dependencies": [],
+      "source_files": [
+        "docs/specs/024-worktree-insights/spec.md",
+        "docs/specs/024-worktree-insights/plan.md",
+        "docs/specs/024-worktree-insights/tasks.md"
       ],
       "migration_status": "native_v2"
     }

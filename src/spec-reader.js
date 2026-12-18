@@ -80,7 +80,7 @@ export function resolveSpecFolder(specsRoot, spec, dirs = listDirs(specsRoot)) {
 function projectRoots(db, project, sourceWorktree) {
   const roots = [{ dir: project.path, origin: null }];
   if (sourceWorktree) {
-    const wt = db.prepareCached('SELECT name, path FROM project_worktrees WHERE project_name = ?').all(project.name)
+    const wt = db.prepareCached("SELECT name, path FROM project_worktrees WHERE project_name = ? AND type = 'worktree'").all(project.name)
       .find((w) => w.name === sourceWorktree);
     if (wt && wt.path) roots.push({ dir: wt.path, origin: wt.name });
   }

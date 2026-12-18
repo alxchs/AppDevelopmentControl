@@ -112,6 +112,18 @@
 - **Consequences:** Status da importação: válido, válido com alertas ou rejeitado.
 
 ---
+## D-010 — Contagem de pastas paralelas (SPEC-0024, 2026-12-18)
+
+- **Context:** A T1 registra pastas ligadas ao Git e também pastas sobrando ou apagadas para diagnóstico.
+- **Problem:** Gravar a pasta principal como worktree e contar diagnósticos inflava o KPI e oferecia caminhos inválidos para leitura.
+- **Options:** (1) Persistir a principal e filtrar todos os consumidores; (2) não persistir a principal, mantendo diagnósticos separados da contagem e das raízes de leitura.
+- **Decision:** Adotar a opção 2. `project_worktrees` guarda apenas paralelas e diagnósticos; `worktrees_count`, KPI e raízes de leitura consideram somente `type = 'worktree'`. A T5 monta a principal a partir do projeto.
+- **Reason:** Preserva os avisos AC-12/AC-13 sem alterar o significado de "worktrees vinculadas".
+- **Trade-offs:** Consumidores novos devem respeitar o tipo antes de ler uma pasta.
+- **Consequences:** Projetos sem paralelas têm contagem zero e não recebem entrada fictícia "Principal".
+
+---
+
 ## PENDING DECISION
 
 *(Nenhuma dúvida pendente no momento. As specs 001 e 002 estão concluídas e auditadas.)*

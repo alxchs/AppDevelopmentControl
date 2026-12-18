@@ -17,22 +17,22 @@ Escala e referências em [../production/estimation-reference.md](../production/e
   "data_extracao": "2026-12-18",
   "fonte": "docs/production/production-control.json",
   "metricas": {
-    "total_specs": 23,
-    "total_pontos": 121,
+    "total_specs": 24,
+    "total_pontos": 126,
     "finalizadas": {
       "quantidade": 15,
       "pontos": 74,
-      "percentual": 61.2
+      "percentual": 58.7
     },
     "em_andamento": {
-      "quantidade": 6,
-      "pontos": 34,
-      "percentual": 28.1
+      "quantidade": 7,
+      "pontos": 39,
+      "percentual": 31.0
     },
     "fila": {
       "quantidade": 2,
       "pontos": 13,
-      "percentual": 10.7
+      "percentual": 10.3
     },
     "dependendo_alexandre": {
       "quantidade": 0,
@@ -55,13 +55,13 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 
 | Categoria | Quantidade | Pontos | % dos pontos |
 |:---|:---:|:---:|:---:|
-| ⚪ Finalizadas | 15 | 74 | 61.2% |
-| 🔴 Em Andamento | 6 | 34 | 28.1% |
-| 🟢 Fila | 2 | 13 | 10.7% |
+| ⚪ Finalizadas | 15 | 74 | 58.7% |
+| 🔴 Em Andamento | 7 | 39 | 31% |
+| 🟢 Fila | 2 | 13 | 10.3% |
 | 🟡 Dependendo de mim / Alexandre | 0 | 0 | 0% |
 | ⛔ Impedidas | 0 | 0 | 0% |
 | ➖ Inválidas / Descartadas | 0 | 0 | 0% |
-| **TOTAL** | **23** | **121** | **100%** |
+| **TOTAL** | **24** | **126** | **100%** |
 
 ## 3. Agrupamento Detalhado
 
@@ -82,13 +82,14 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 - **SPEC-0019** (Peso 3) — Procurar tudo com Ctrl+K (projetos, specs, pendencias, commits, acoes)
 - **SPEC-0020** (Peso 8) — Ligacoes entre projetos (manual, ajuda e gravacao no projeto)
 
-### 🔴 Em Andamento (6 specs · 34 pontos)
+### 🔴 Em Andamento (7 specs · 39 pontos)
 - **SPEC-0007** (Peso 8) — Dashboard consome docs/production v2: control.json, events.jsonl, baseline, reconstrucao SQLite, validacao de schema, metricas dos 11 e 12 do protocolo
 - **SPEC-0008** (Peso 5) — Testes da ingestao v2: fixtures de control/events validos e invalidos, reconstrucao do SQLite, schema, duplicidade, metricas
 - **SPEC-0009** (Peso 5) — Prevenção de memory leaks, resiliência do servidor HTTP e proteção contra violação de acesso
 - **SPEC-0010** (Peso 8) — Clareza real do portfolio, limpeza de codigo morto, snapshots, auto-scan e frontend 100% offline na LAN
 - **SPEC-0011** (Peso 3) — Versao de Backend e Frontend no cabecalho junto da hora de atualizacao e trava obrigatoria de versao/commit
 - **SPEC-0021** (Peso 5) — Sugestoes de ligacoes entre projetos (deteccao automatica por niveis de prova)
+- **SPEC-0024** (Peso 5) — Pastas paralelas dentro do projeto (branch, spec e situacao)
 
 ### 🟢 Fila (2 specs · 13 pontos)
 - **SPEC-0022** (Peso 5) — Diretorio base dinamico e pastas monitoradas configuraveis
@@ -130,4 +131,5 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 | **SPEC-0021** | Sugestoes de ligacoes entre projetos (deteccao automatica por niveis de prova) | 5 | 🔴 Em Andamento | AGY | — |
 | **SPEC-0022** | Diretorio base dinamico e pastas monitoradas configuraveis | 5 | 🟢 Fila | AGY | — |
 | **SPEC-0023** | Filtros facetados, busca com operadores e visoes salvas (legado: SPEC-004 (branch claude/spec-004-filtros-facetados)) | 8 | 🟢 Fila | Claude | — |
+| **SPEC-0024** | Pastas paralelas dentro do projeto (branch, spec e situacao) | 5 | 🔴 Em Andamento | Codex | — |
 

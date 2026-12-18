@@ -5,14 +5,31 @@ import { pendingDecisionAt, actionFingerprint } from './actions.js';
 import { countCommitDays } from './timeline.js';
 import { computeHealthStatus, computeSddMaturityScore } from './evaluator.js';
 import { readProductionControl, mapToLegacy, computeProductionMetrics } from './production.js';
+import { getWorktreesForRepo, worktreePathKey, getDaysSinceLastActivity } from './worktrees.js';
 
 const SPECS_MASTER_CANDIDATES = ['docs/specs/SPECS.md', 'SPECS.md', 'docs/SPECS.md'];
 
 const GIT_ENV = {
   ...process.env,
   GIT_CONFIG_GLOBAL: 'NUL',
-  GIT_CONFIG_SYSTEM: 'NUL'
+  GIT_CONFIG_SYSTEM: 'NUL',
+  GIT_OPTIONAL_LOCKS: '0'
 };
+
+function gitCommonDirForPath(projectPath) {
+  const dotGit = path.join(projectPath, '.git');
+  try {
+    if (fs.statSync(dotGit).isDirectory()) return path.resolve(dotGit).toLowerCase();
+    const pointer = fs.readFileSync(dotGit, 'utf8').trim().match(/^gitdir:\s*(.+)$/i)?.[1];
+    if (!pointer) return null;
+    const gitDir = path.resolve(projectPath, pointer);
+    const commonFile = path.join(gitDir, 'commondir');
+    const common = fs.existsSync(commonFile) ? fs.readFileSync(commonFile, 'utf8').trim() : gitDir;
+    return path.resolve(gitDir, common).toLowerCase();
+  } catch {
+    return null;
+  }
+}
 
 export class ProjectScanner {
   constructor(db, baseDir = 'c:\\desenv\\utils', opts = {}) {
@@ -48,65 +65,54 @@ export class ProjectScanner {
 
   scanAll() {
     const mainProjects = new Map(); // name -> { name, path, worktrees: [] }
-    const candidateWorktrees = [];
+    const candidateWorktrees = []; // worktrees que ainda precisam de pai
 
-    // 1. Ler todas as subpastas da pasta base
+    // 1. Ler todas as subpastas da pasta base (comportamento original preservado)
     if (fs.existsSync(this.baseDir)) {
       const entries = fs.readdirSync(this.baseDir, { withFileTypes: true });
 
       for (const entry of entries) {
         if (!entry.isDirectory()) continue;
         if (entry.name.startsWith('.') || entry.name.startsWith('_')) continue;
-        if (entry.name === 'AppDevelopmentControl' || entry.name === 'ProjectsDashboard') continue;
+        if (entry.name === 'ProjectsDashboard') continue;
 
         const pPath = path.join(this.baseDir, entry.name);
         const gitPath = path.join(pPath, '.git');
 
         let isWorktree = false;
-        let targetMainName = null;
+        let gitCommonDir = null;
 
         if (fs.existsSync(gitPath)) {
           const stat = fs.statSync(gitPath);
           if (!stat.isDirectory()) {
             isWorktree = true;
-            try {
-              const gitdirContent = fs.readFileSync(gitPath, 'utf8').trim();
-              const match = gitdirContent.match(/gitdir:\s*(.+)/i);
-              if (match) {
-                const rawGitDir = match[1].replace(/\\/g, '/');
-                const mainRepoMatch = rawGitDir.match(/(.*?)\/\.git/i);
-                if (mainRepoMatch) {
-                  targetMainName = path.basename(mainRepoMatch[1]);
-                }
-              }
-            } catch (e) {}
+            gitCommonDir = gitCommonDirForPath(pPath);
           }
         }
 
         if (isWorktree) {
-          candidateWorktrees.push({ name: entry.name, path: pPath, targetMainName });
+          candidateWorktrees.push({ name: entry.name, path: pPath, gitCommonDir });
         } else {
           mainProjects.set(entry.name, {
             name: entry.name,
             path: pPath,
-            worktrees: []
+            worktrees: [],
+            isCustom: false
           });
         }
       }
     }
 
-    // 2. Associar as worktrees aos projetos principais
+    // 2. Associar pelo diretório Git comum, sem inferir vínculo pelo nome.
+    const projectByGitDir = new Map();
+    for (const project of mainProjects.values()) {
+      const common = gitCommonDirForPath(project.path);
+      if (common) projectByGitDir.set(common, project);
+    }
     for (const wt of candidateWorktrees) {
-      let mainName = wt.targetMainName;
-      if (!mainName || !mainProjects.has(mainName)) {
-        const prefixMatch = wt.name.match(/^([a-zA-Z0-9]+)[-_]/);
-        if (prefixMatch && mainProjects.has(prefixMatch[1])) {
-          mainName = prefixMatch[1];
-        }
-      }
-
-      if (mainName && mainProjects.has(mainName)) {
-        mainProjects.get(mainName).worktrees.push(wt);
+      const parent = projectByGitDir.get(wt.gitCommonDir);
+      if (parent) {
+        parent.worktrees.push(wt);
       } else {
         mainProjects.set(wt.name, {
           name: wt.name,
@@ -116,12 +122,15 @@ export class ProjectScanner {
       }
     }
 
-    // 3. Pastas sem git com padrão <NomePrincipal>-<sufixo> também são vinculadas como worktrees/cópias
+    // 3. Pastas sem Git com padrão <NomePrincipal>-<sufixo> são avisos de pasta sobrando.
     for (const [name, p] of Array.from(mainProjects.entries())) {
-      const prefixMatch = name.match(/^([a-zA-Z0-9]+)[-_]/);
-      if (prefixMatch && mainProjects.has(prefixMatch[1]) && prefixMatch[1] !== name) {
-        const parent = mainProjects.get(prefixMatch[1]);
-        parent.worktrees.push({ name, path: p.path, targetMainName: prefixMatch[1] });
+      if (fs.existsSync(path.join(p.path, '.git'))) continue;
+      const parentName = [...mainProjects.keys()]
+        .filter(candidate => candidate !== name && (name.startsWith(`${candidate}-`) || name.startsWith(`${candidate}_`)))
+        .sort((a, b) => b.length - a.length)[0];
+      if (parentName) {
+        const parent = mainProjects.get(parentName);
+        parent.worktrees.push({ name, path: p.path, type: 'leftover' });
         mainProjects.delete(name);
       }
     }
@@ -146,7 +155,7 @@ export class ProjectScanner {
     const canonicalNames = Array.from(mainProjects.keys());
     this.db.purgeNonExistentProjects(canonicalNames);
 
-    // 5. Escanear cada projeto principal consolidado
+    // 6. Escanear cada projeto principal consolidado
     const results = [];
     for (const [name, projectDef] of mainProjects) {
       const info = this.scanCanonicalProject(projectDef);
@@ -168,44 +177,123 @@ export class ProjectScanner {
       const gitPath = path.join(projectPath, '.git');
       const hasGit = fs.existsSync(gitPath);
 
-      // Descobrir branches das worktrees
-      const enrichedWorktrees = worktrees.map(wt => {
-        let branch = 'worktree';
-        try {
-          const headPath = path.join(wt.path, '.git');
-          if (fs.existsSync(headPath)) {
-            const gitdirContent = fs.readFileSync(headPath, 'utf8').trim();
-            const match = gitdirContent.match(/gitdir:\s*(.+)/i);
-            if (match) {
-              const headFile = path.join(match[1].trim(), 'HEAD');
-              if (fs.existsSync(headFile)) {
-                const headText = fs.readFileSync(headFile, 'utf8').trim();
-                const refMatch = headText.match(/ref:\s*refs\/heads\/(.+)/);
-                if (refMatch) branch = refMatch[1];
-              }
-            }
+      // Enriquecer worktrees com dados do git worktree list.
+      // A lista do Git também inclui pastas fora da base e pastas apagadas.
+      let enrichedWorktrees = [];
+      const hasWorktrees = worktrees.length > 0 || (hasGit && fs.existsSync(path.join(gitPath, 'worktrees')));
+
+      if (hasGit && hasWorktrees) {
+        const wtList = getWorktreesForRepo(projectPath);
+        // O primeiro worktree é o principal; os demais são as pastas de trabalho
+        const otherWorktrees = wtList.filter(w => w.type !== 'main');
+
+        // Enriquecer worktrees já descobertas com dados do git worktree list
+        enrichedWorktrees = worktrees.map(wt => {
+          const enriched = wtList.find(w => worktreePathKey(w.path) === worktreePathKey(wt.path));
+          const data = enriched || {
+            path: wt.path,
+            branch: wt.branch || 'unknown',
+            type: wt.type || 'worktree',
+            ahead: null, behind: null,
+            lastCommit: null, lastCommitAuthor: null, lastCommitDate: null,
+            uncommittedCount: wt.uncommittedCount || 0,
+            prunable: wt.prunable, locked: wt.locked, head: null
+          };
+
+          // Days since last activity
+          const daysSinceActivity = getDaysSinceLastActivity({
+            lastCommitDate: data.lastCommitDate,
+            uncommittedCount: data.uncommittedCount
+          });
+
+          // Get creator from branch prefix (omni/, claude/, agy/, alex/)
+          let creator = 'unknown';
+          if (data.branch) {
+            const prefixMatch = data.branch.match(/^(omni|claude|agy|codex|alex)[-\/]/);
+            if (prefixMatch) creator = prefixMatch[1];
           }
-        } catch (e) {}
 
-        let lastModified = null;
-        try {
-          const stat = fs.statSync(wt.path);
-          lastModified = stat.mtime.toISOString();
-        } catch (e) {}
+          return {
+            name: path.basename(data.path),
+            path: data.path,
+            branch: data.branch || 'unknown',
+            type: data.type || 'worktree',
+            ahead: data.ahead ?? null,
+            behind: data.behind ?? null,
+            lastCommit: data.lastCommit,
+            lastCommitAuthor: data.lastCommitAuthor,
+            lastCommitDate: data.lastCommitDate,
+            uncommitted_count: data.uncommittedCount || 0,
+            last_modified: data.lastCommitDate || new Date().toISOString(),
+            specs: [],
+            integration: 'unknown',
+            days_since_activity: daysSinceActivity,
+            creator,
+            prunable: data.prunable,
+            locked: data.locked,
+            head: data.head
+          };
+        });
 
-        const wtTree = fs.existsSync(path.join(wt.path, '.git'))
-          ? this.checkWorkingTreeStatus(wt.path)
-          : { is_clean: true, uncommitted_count: 0 };
+        // Adicionar worktrees do git que ainda não estavam na lista (fora da pasta base)
+        const existingPaths = new Set(enrichedWorktrees.map(w => worktreePathKey(w.path)));
+        for (const wt of otherWorktrees) {
+          if (!existingPaths.has(worktreePathKey(wt.path))) {
+            const daysSinceActivity = getDaysSinceLastActivity({
+              lastCommitDate: wt.lastCommitDate,
+              uncommittedCount: wt.uncommittedCount
+            });
 
-        return {
+            let creator = 'unknown';
+            if (wt.branch) {
+              const prefixMatch = wt.branch.match(/^(omni|claude|agy|codex|alex)[-\/]/);
+              if (prefixMatch) creator = prefixMatch[1];
+            }
+
+            enrichedWorktrees.push({
+              name: path.basename(wt.path),
+              path: wt.path,
+              branch: wt.branch || 'unknown',
+              type: wt.type || 'worktree',
+              ahead: wt.ahead ?? null,
+              behind: wt.behind ?? null,
+              lastCommit: wt.lastCommit,
+              lastCommitAuthor: wt.lastCommitAuthor,
+              lastCommitDate: wt.lastCommitDate,
+              uncommitted_count: wt.uncommittedCount || 0,
+              last_modified: wt.lastCommitDate || new Date().toISOString(),
+              specs: [],
+              integration: 'unknown',
+              days_since_activity: daysSinceActivity,
+              creator,
+              prunable: wt.prunable,
+              locked: wt.locked,
+              head: wt.head
+            });
+          }
+        }
+      } else {
+        // Sem worktrees ou sem git: preserva worktrees antigas sem enriquecimento
+        enrichedWorktrees = worktrees.map(wt => ({
           name: wt.name,
           path: wt.path,
-          branch,
-          uncommitted_count: wtTree.uncommitted_count || 0,
-          last_modified: lastModified
-        };
-      });
-      const worktreeDirtyCount = enrichedWorktrees.reduce((sum, w) => sum + (w.uncommitted_count || 0), 0);
+          branch: wt.branch || 'worktree',
+          type: wt.type || 'worktree',
+          ahead: null,
+          behind: null,
+          lastCommit: null,
+          lastCommitAuthor: null,
+          lastCommitDate: null,
+          uncommitted_count: wt.uncommittedCount || 0,
+          last_modified: new Date().toISOString(),
+          specs: [],
+          integration: 'unknown',
+          days_since_activity: null,
+          creator: 'unknown',
+          prunable: false,
+          locked: false
+        }));
+      }
 
       // Detecção de Stack Tecnológica
       const stack = this.detectStack(projectPath);
@@ -235,16 +323,21 @@ export class ProjectScanner {
       // Extrair métricas Git a partir do projeto principal (evita duplicação!)
       const recentCommits = hasGit ? this.extractRecentCommits(projectPath, 5) : [];
       const gitMetrics = hasGit ? this.extractGitMetrics(projectPath, recentCommits) : this.extractFsMetrics(projectPath);
+      const mainTreeStatus = hasGit ? this.checkWorkingTreeStatus(projectPath) : { is_clean: true, uncommitted_count: 0 };
+      const worktreeDirtyCount = enrichedWorktrees.reduce((sum, w) => sum + (w.uncommitted_count || 0), 0);
       // SPEC-0017: commits por dia (fuso de Sao Paulo) das ultimas 26 semanas, tirados da mesma leitura do historico que ja
       // calcula os commits em 30 dias (sem outro processo git). Um commit por hash; worktrees dividem o repositorio e
       // entram quando integradas ao historico principal (FR-003, NFR-001).
       const dailyCommits = gitMetrics.daily_commits || {};
 
       // Status da Árvore de Trabalho (Clean vs Dirty)
-      const treeStatus = hasGit ? this.checkWorkingTreeStatus(projectPath) : { is_clean: true, uncommitted_count: 0 };
+      const treeStatus = mainTreeStatus;
 
       // Consolidar specs e ações do Alexandre do principal e de todas as worktrees
-      const allPathsToScan = [{ path: projectPath, label: 'Principal' }, ...worktrees.map(w => ({ path: w.path, label: w.name }))];
+      const allPathsToScan = [
+        { path: projectPath, label: 'Principal' },
+        ...enrichedWorktrees.filter(w => w.type !== 'main' && w.type !== 'leftover' && w.type !== 'gone').map(w => ({ path: w.path, label: w.name }))
+      ];
       const legacy = this.consolidateSpecsAndActions(allPathsToScan, name);
       let { specs, specsMetrics } = legacy;
       // Decisoes pendentes nao estao no control.json: sempre da leitura atual. SPEC-0015: uma por impressao digital
@@ -324,7 +417,7 @@ export class ProjectScanner {
         pending_points: pendingPoints,
         specs_summary_json: specsMetrics ? JSON.stringify(specsMetrics) : null,
         alexandre_pending_count: openActionsCount,
-        worktrees_count: enrichedWorktrees.length,
+        worktrees_count: enrichedWorktrees.filter(w => w.type === 'worktree').length,
         prod_status: production.prod.status,
         prod_blocked_points: prodMetrics?.blockers?.blocked_points || 0,
         prod_awaiting_alexandre_points: prodMetrics?.blockers?.awaiting_alexandre_points || 0,
