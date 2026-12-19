@@ -201,6 +201,10 @@
 .ux-btn.ux-primary:hover { filter: brightness(1.06); }
 .ux-btn.ux-link { border: 0; padding: 4px 6px; color: var(--ux-muted); }
 .ux-btn.ux-link:hover { color: var(--ux-text); background: var(--ux-surface); }
+.ux-btn:disabled { cursor: progress; opacity: .8; }
+.ux-spinner { width: 12px; height: 12px; flex: none; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ux-spin .8s linear infinite; }
+@keyframes ux-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ux-spinner { animation: none; } }
 
 .ux-page { max-width: 1240px; margin: 0 auto; padding: 0 32px 96px; width: 100%; }
 

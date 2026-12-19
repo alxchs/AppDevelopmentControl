@@ -11,6 +11,7 @@ import { initTimeline, renderPortfolioTimeline } from './js/timeline.js';
 import { initInboxPage, setInboxActions, onInboxChange, inboxHref, sortOpen } from './js/inbox.js';
 import { initLinksPage } from './js/links.js';
 import { initLinksWizard } from './js/links-wizard.js';
+import { startSyncFeedback, syncErrorMessage } from './js/sync-button.js';
 
 let allProjects = [];
 let allAlexandreActions = [];
@@ -1105,17 +1106,19 @@ async function handleSavePurpose() {
 
 // Sincronizar (Scan real em /api/scan)
 async function handleRescan() {
-  const icon = document.getElementById('rescan-icon');
-  icon?.classList.add('animate-spin');
+  const sync = startSyncFeedback({
+    button: document.getElementById('btn-rescan'),
+    pill: document.getElementById('scan-status-pill')
+  });
   try {
     const result = await api.scanAll();
+    sync.stop();
     const secs = result.durationMs ? ` em ${(result.durationMs / 1000).toFixed(1)}s` : '';
     showToast(`Sincronização concluída: ${result.count} projetos${secs}.`, 'success');
     await loadAllData();
   } catch (e) {
-    showToast(`Erro na sincronização: ${e.message}`, 'warning');
-  } finally {
-    icon?.classList.remove('animate-spin');
+    sync.stop();
+    showToast(syncErrorMessage(e), 'warning', 8000);
   }
 }
 
