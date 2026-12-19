@@ -806,3 +806,18 @@ body.ux-k-open { overflow: hidden; }
 @media (max-width: 480px) {
   .ux-sg-section .ux-btn { white-space: normal; text-align: left; }
 }
+
+/* SPEC-0024: pastas de trabalho */
+.ux-wt { display: grid; gap: 12px; }
+.ux-wt-row { border: 1px solid var(--ux-line); border-radius: 10px; padding: 12px 14px; background: var(--ux-surface); min-width: 0; }
+.ux-wt-row.leftover, .ux-wt-row.missing, .ux-wt-row.gone { border-style: dashed; }
+.ux-wt-row p { margin: 6px 0 0; overflow-wrap: anywhere; }
+.ux-wt-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.ux-wt-branch { color: var(--ux-accent-text); font-family: var(--ux-mono); overflow-wrap: anywhere; }
+.ux-wt-specs { margin-top: 8px; display: grid; gap: 4px; }
+.ux-wt-spec { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.ux-wt-spec a { color: var(--ux-text); }
+.ux-wt-state { display: flex; flex-wrap: wrap; gap: 6px; }
+.ux-wt-state span { border: 1px solid var(--ux-line-strong); border-radius: 999px; padding: 1px 8px; font-size: 12px; color: var(--ux-muted); }
+.ux-r-folders { color: var(--ux-muted); }
+.ux-pp-gdot.branch { background: var(--ux-info); }

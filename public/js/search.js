@@ -107,7 +107,7 @@ export const GROUPS = [
 // Campos de cada tipo: o primeiro e o principal (vale mais e e o titulo do resultado).
 export function fieldsOf(kind, it) {
   if (kind === 'specs') return { title: it.title, id: `${it.id} ${it.alias || ''}`, project: it.project };
-  if (kind === 'projects') return { title: it.name, purpose: it.purpose || '', stack: it.stack || '' };
+  if (kind === 'projects') return { title: it.name, purpose: it.purpose || '', stack: it.stack || '', folders: it.folders || '' };
   if (kind === 'actions') return { title: it.text || it.title, project: it.project, file: it.file || '' };
   if (kind === 'commits') return { title: it.message, project: it.project, hash: it.hash };
   return { title: it.label, keywords: it.keywords || '' };

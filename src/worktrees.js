@@ -1,4 +1,6 @@
-import { spawnSync } from 'child_process';
+import { spawnSync, execFile } from 'child_process';
+import { promisify } from 'util';
+import { createHash } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
@@ -8,6 +10,7 @@ const GIT_ENV = {
   GIT_CONFIG_SYSTEM: 'NUL',
   GIT_OPTIONAL_LOCKS: '0'
 };
+const execFileAsync = promisify(execFile);
 
 function safeGit(args, cwd) {
   try {
@@ -64,16 +67,42 @@ export function parseWorktreeList(porcelainOutput) {
   return worktrees;
 }
 
+// Principal (remota, senao local) lida direto do .git, sem processo do git.
+export function readMainRef(repoPath) {
+  try {
+    let gitDir = path.join(repoPath, '.git');
+    if (!fs.statSync(gitDir).isDirectory()) {
+      gitDir = path.resolve(repoPath, fs.readFileSync(gitDir, 'utf8').trim().replace(/^gitdir:\s*/i, ''));
+      const common = path.join(gitDir, 'commondir');
+      if (fs.existsSync(common)) gitDir = path.resolve(gitDir, fs.readFileSync(common, 'utf8').trim());
+    }
+    const packed = fs.existsSync(path.join(gitDir, 'packed-refs')) ? fs.readFileSync(path.join(gitDir, 'packed-refs'), 'utf8') : '';
+    for (const ref of ['refs/remotes/origin/main', 'refs/remotes/origin/master', 'refs/heads/main', 'refs/heads/master']) {
+      const loose = path.join(gitDir, ref);
+      if (fs.existsSync(loose)) return fs.readFileSync(loose, 'utf8').trim();
+      const line = packed.split('\n').find(l => l.trim().endsWith(` ${ref}`));
+      if (line) return line.split(' ')[0];
+    }
+  } catch { /* sem principal conhecida */ }
+  return null;
+}
+
+// Caminhos com alteracao nao gravada, a partir da saida de "status --porcelain".
+const dirtyPaths = statusOut => statusOut.split('\n').filter(l => l.trim())
+  .map(l => l.replace(/^\s*\S{1,2}\s+/, '').split(' -> ').pop().trim().replace(/^"|"$/g, ''));
+
 /**
  * Get worktrees for a repository using `git worktree list --porcelain`.
  * T1 reads repository membership, branch and working-tree state.
  * Commit comparison and spec enrichment are deferred to T2/T3.
  */
-export function getWorktreesForRepo(repoPath) {
+export function getWorktreesForRepo(repoPath, previous = []) {
   const output = safeGit(['worktree', 'list', '--porcelain'], repoPath);
   if (!output) return [];
 
   const worktrees = parseWorktreeList(output);
+  const previousByPath = new Map(previous.map(w => [worktreePathKey(w.path), w]));
+  const mainSha = readMainRef(repoPath);
   return worktrees.map(wt => {
     const headWt = wt.head;
     const cacheKey = worktreePathKey(wt.path);
@@ -86,6 +115,7 @@ export function getWorktreesForRepo(repoPath) {
     const statusOut = cacheKey === worktreePathKey(repoPath) || wt.prunable || !fs.existsSync(wt.path)
       ? '' : safeGit(['status', '--porcelain'], wt.path);
     const uncommittedCount = statusOut ? statusOut.split('\n').filter(l => l.trim()).length : 0;
+    const statusHash = createHash('sha256').update(statusOut).digest('hex');
 
     // Determine type
     let type = 'worktree';
@@ -93,17 +123,39 @@ export function getWorktreesForRepo(repoPath) {
     else if (wt.prunable) type = 'missing';
     else if (!fs.existsSync(wt.path)) type = 'gone';
 
+    const old = previousByPath.get(cacheKey);
+
+    // Arquivos que a branch mudou (commits proprios): so recalcula quando a pasta ou a principal andam.
+    let changedFiles = null;
+    let changesKey = null;
+    if (type === 'worktree' && headWt && mainSha) {
+      changesKey = `${headWt}:${mainSha}`;
+      if (old?.changes_key === changesKey && old.changed_files) changedFiles = old.changed_files;
+      else if (headWt === mainSha) changedFiles = [];
+      else {
+        const out = safeGit(['-c', 'core.quotepath=false', 'diff', '--name-only', '--no-renames', `${mainSha}...${headWt}`], wt.path);
+        changedFiles = out.split('\n').map(l => l.trim()).filter(Boolean);
+      }
+    }
+    const unchanged = old && old.head === headWt && old.status_hash === statusHash;
     const data = {
       path: wt.path,
       branch,
       head: headWt,
       type,
-      ahead: null,
-      behind: null,
-      lastCommit: null,
-      lastCommitAuthor: null,
-      lastCommitDate: null,
+      ahead: unchanged ? old.ahead : null,
+      behind: unchanged ? old.behind : null,
+      lastCommit: unchanged ? old.lastCommit : null,
+      lastCommitAuthor: unchanged ? old.lastCommitAuthor : null,
+      lastCommitDate: unchanged ? old.lastCommitDate : null,
+      integration: unchanged ? old.integration : 'unknown',
+      comparison_head: unchanged ? old.comparison_head : null,
+      specs: unchanged ? old.specs : null,
+      status_hash: statusHash,
       uncommittedCount,
+      changes_key: changesKey,
+      changed_files: changedFiles,
+      dirty_files: dirtyPaths(statusOut),
       prunable: wt.prunable,
       locked: wt.locked
     };
@@ -112,128 +164,78 @@ export function getWorktreesForRepo(repoPath) {
   });
 }
 
-function getMainBranch(repoPath) {
-  // Tenta main primeiro (mais comum), depois master, depois origin/main
-  // Reduz de 3 para 1 subprocess na maioria dos repositórios
-  const main = safeGit(['rev-parse', '--verify', 'main'], repoPath);
-  if (main) return 'main';
-  const master = safeGit(['rev-parse', '--verify', 'master'], repoPath);
-  if (master) return 'master';
-  const originMain = safeGit(['rev-parse', '--verify', 'origin/main'], repoPath);
-  if (originMain) return 'origin/main';
+// null = o git falhou (nunca confundir com "saida vazia", que seria lido como "sem diferenca").
+async function gitAsync(args, cwd) {
+  try {
+    const result = await execFileAsync('git', ['-c', 'core.quotepath=false', ...args], {
+      cwd, env: GIT_ENV, maxBuffer: 10 * 1024 * 1024, windowsHide: true
+    });
+    return (typeof result === 'string' ? result : result.stdout).trim();
+  } catch {
+    return null;
+  }
+}
+
+const lines = text => String(text || '').split('\n').map(l => l.trim()).filter(Boolean);
+
+// "Conteudo ja na principal": todo arquivo que a branch mudou esta igual na principal (cobre squash).
+// Nao usa merge-tree --write-tree, que escreveria objetos no repositorio monitorado. Na duvida, 'unknown'.
+async function checkContent(worktree, mainHead) {
+  const base = await gitAsync(['merge-base', mainHead, worktree.head], worktree.path);
+  if (!base) return 'unknown';
+  const changed = await gitAsync(['diff', '--name-only', '--no-renames', base, worktree.head], worktree.path);
+  const differing = await gitAsync(['diff', '--name-only', '--no-renames', mainHead, worktree.head], worktree.path);
+  if (changed === null || differing === null) return 'unknown';
+  const differ = new Set(lines(differing));
+  return lines(changed).every(file => !differ.has(file)) ? 'integrated' : 'ahead';
+}
+
+/** One folder at a time, after scanAll has returned. No monitored file is written. */
+export async function getWorktreeDetails(worktree, mainHead) {
+  if (!worktree.head || !mainHead || !fs.existsSync(worktree.path)) return null;
+  const countsText = await gitAsync(['rev-list', '--left-right', '--count', `${mainHead}...${worktree.head}`], worktree.path);
+  const counts = String(countsText || '').split(/\s+/).map(Number);
+  const fields = String(await gitAsync(['log', '-1', '--format=%H%x1f%s%x1f%an%x1f%aI', worktree.head], worktree.path) || '').split('\x1f');
+  if (counts.length !== 2 || !counts.every(Number.isFinite) || fields.length !== 4) return null;
+  const [behind, ahead] = counts;
+  return {
+    ahead, behind,
+    integration: ahead === 0 ? 'integrated' : await checkContent(worktree, mainHead),
+    comparison_head: mainHead,
+    last_commit_hash: fields[0], last_commit_message: fields[1],
+    last_commit_author: fields[2], last_commit_date: fields[3]
+  };
+}
+
+// Principal remota primeiro; sem ela, a local (borda da spec).
+export async function getMainHead(repoPath) {
+  for (const branch of ['origin/main', 'origin/master', 'main', 'master']) {
+    const head = await gitAsync(['rev-parse', '--verify', '--quiet', branch], repoPath);
+    if (head) return head;
+  }
   return null;
 }
 
-/**
- * Extract spec IDs from branch name, commit messages, and changed files.
- * Returns array of { specId, source, title } with origin tracking.
- */
-export function detectSpecFromWorktree(worktree, projectSpecsMap, projectLegacyIdsMap) {
-  const results = [];
-
-  // 1. From branch name
-  if (worktree.branch && worktree.branch !== 'main' && worktree.branch !== 'master' && !worktree.branch.startsWith('detached@')) {
-    const specIds = extractSpecIds(worktree.branch);
-    for (const specId of specIds) {
-      results.push({
-        specId,
-        source: 'branch',
-        title: projectSpecsMap.get(specId) || projectLegacyIdsMap.get(specId) || specId
-      });
-    }
-  }
-
-  // 2. From commits unique to this branch (if we have ahead > 0)
-  if (worktree.ahead > 0 && worktree.branch && !worktree.branch.startsWith('detached@')) {
-    const mainBranch = getMainBranch(worktree.path);
-    if (mainBranch) {
-      const logOut = safeGit(['log', '--format=%H|%s', `${mainBranch}..${worktree.branch}`], worktree.path);
-      if (logOut) {
-        const lines = logOut.split('\n').filter(l => l.trim());
-        for (const line of lines) {
-          const [hash, msg] = line.split('|');
-          const specIds = extractSpecIds(msg);
-          for (const specId of specIds) {
-            results.push({
-              specId,
-              source: 'commits',
-              title: projectSpecsMap.get(specId) || projectLegacyIdsMap.get(specId) || specId
-            });
-          }
-        }
-      }
-    }
-  }
-
-  // 3. From changed files in this branch
-  if (worktree.ahead > 0 && worktree.branch && !worktree.branch.startsWith('detached@')) {
-    const mainBranch = getMainBranch(worktree.path);
-    if (mainBranch) {
-      const diffOut = safeGit(['diff', '--name-only', `${mainBranch}..${worktree.branch}`], worktree.path);
-      if (diffOut) {
-        const files = diffOut.split('\n').filter(f => f.trim());
-        for (const file of files) {
-          const specIds = extractSpecIds(file);
-          for (const specId of specIds) {
-            results.push({
-              specId,
-              source: 'files',
-              title: projectSpecsMap.get(specId) || projectLegacyIdsMap.get(specId) || specId
-            });
-          }
-        }
-      }
-    }
-  }
-
-  // Deduplicate by specId, preferring order: branch > commits > files
-  const seen = new Map();
-  for (const r of results) {
-    if (!seen.has(r.specId) || sourcePriority(r.source) < sourcePriority(seen.get(r.specId).source)) {
-      seen.set(r.specId, r);
-    }
-  }
-
-  return Array.from(seen.values());
+// Arquivos e assuntos proprios da branch (para ligar com a spec). null = o git falhou.
+export async function getBranchWork(folder, mainHead, head = 'HEAD') {
+  const files = await gitAsync(['diff', '--name-only', '--no-renames', `${mainHead}...${head}`], folder);
+  const subjects = await gitAsync(['log', '--format=%s', `${mainHead}..${head}`], folder);
+  return files === null || subjects === null ? null : { changedFiles: lines(files), subjects: lines(subjects) };
 }
 
-function extractSpecIds(text) {
-  if (!text) return [];
-  const patterns = [
-    /SPEC-(\d{4})/gi,
-    /\b(\d{3,4})\b/g,
-    /Q(\d+)/gi,
-    /F(\d+)/gi,
-    /ADR-(\d+)/gi,
-    /BUG-(\d+)/gi
-  ];
-  const ids = new Set();
-  for (const pattern of patterns) {
-    const matches = text.match(pattern);
-    if (matches) {
-      for (const m of matches) {
-        const normalized = m.toUpperCase().replace(/^0+/, '');
-        ids.add(normalized);
-      }
+// Branch da pasta lida direto do .git (sem processo do git).
+export function readHeadBranch(folder) {
+  try {
+    let gitDir = path.join(folder, '.git');
+    if (!fs.statSync(gitDir).isDirectory()) {
+      gitDir = path.resolve(folder, fs.readFileSync(gitDir, 'utf8').trim().replace(/^gitdir:\s*/i, ''));
     }
+    const head = fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim();
+    const ref = head.match(/^ref:\s*refs\/heads\/(.+)$/);
+    return ref ? ref[1] : `detached@${head.slice(0, 7)}`;
+  } catch {
+    return null;
   }
-  return Array.from(ids);
-}
-
-function sourcePriority(source) {
-  const priorities = { branch: 1, commits: 2, files: 3, context: 4 };
-  return priorities[source] || 99;
-}
-
-/**
- * Check if worktree content is already in main branch.
- * Returns 'integrated' | 'ahead' | 'unknown'
- */
-export function checkIntegrationStatus(worktree) {
-  if (worktree.type === 'main') return 'integrated';
-  if (worktree.ahead === 0) return 'integrated';
-  if (worktree.ahead > 0) return 'ahead';
-  return 'unknown';
 }
 
 /**

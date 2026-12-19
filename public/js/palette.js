@@ -45,7 +45,7 @@ export function initPalette({ commands = [] } = {}) {
     let main = '';
     let sub = '';
     if (r.kind === 'specs') { main = hl('title', it.title); sub = `${hl('id', it.id)} · ${hl('project', it.project)}`; }
-    else if (r.kind === 'projects') { main = hl('title', it.name); sub = r.ranges.purpose ? hl('purpose', it.purpose) : escapeHtml((it.purpose || it.stack || '').slice(0, 120)); }
+    else if (r.kind === 'projects') { main = hl('title', it.name); sub = r.ranges.folders ? `Pastas: ${hl('folders', it.folders)}` : (r.ranges.purpose ? hl('purpose', it.purpose) : escapeHtml((it.purpose || it.stack || '').slice(0, 120))); }
     else if (r.kind === 'actions') { main = hl('title', it.text || it.title); sub = `${hl('project', it.project)} · ${hl('file', it.file || '')}${it.mark === 'seen' ? ' · visto' : ''}`; }
     else if (r.kind === 'commits') { main = hl('title', it.message); sub = `${hl('project', it.project)} · ${hl('hash', it.hash)}${it.date ? ` · ${escapeHtml(it.date.slice(0, 10))}` : ''}`; }
     else { main = hl('title', it.label); }

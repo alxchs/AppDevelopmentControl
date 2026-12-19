@@ -10,13 +10,13 @@ const rounds = Number(process.argv[3] || 1);
 const sourceDir = process.argv[4] || path.resolve(import.meta.dirname, '../..');
 const { AppDb } = await import(pathToFileURL(path.join(sourceDir, 'src', 'db.js')));
 const { ProjectScanner } = await import(pathToFileURL(path.join(sourceDir, 'src', 'scanner.js')));
-const tempRoot = path.join(os.tmpdir(), 'codex', randomUUID(), 'AppDevelopmentControl');
+const tempRoot = path.join(os.tmpdir(), 'claude', randomUUID(), 'AppDevelopmentControl');
 fs.mkdirSync(tempRoot, { recursive: true });
 
 try {
+  const db = new AppDb(path.join(tempRoot, 'rounds.db'));
+  try {
   for (let round = 1; round <= rounds; round++) {
-    const db = new AppDb(path.join(tempRoot, `round-${round}.db`));
-    try {
       const start = performance.now();
       const scanner = new ProjectScanner(db, baseDir);
       if (process.env.SPEC24_PROJECT_TIMES === '1') {
@@ -29,10 +29,15 @@ try {
         };
       }
       const projects = scanner.scanAll();
-      console.log(JSON.stringify({ round, source: sourceDir, elapsed_ms: Math.round(performance.now() - start), projects: projects.length }));
-    } finally {
-      db.close();
+      console.log(JSON.stringify({ round, source: sourceDir, elapsed_ms: Math.round(performance.now() - start), projects: projects.length, database: round === 1 ? 'empty' : 'populated' }));
+      if (typeof scanner.enrichWorktrees === 'function') {
+        const detailStart = performance.now();
+        await scanner.enrichWorktrees();
+        console.log(JSON.stringify({ round, source: sourceDir, details_ms: Math.round(performance.now() - detailStart) }));
+      }
     }
+  } finally {
+    db.close();
   }
 } finally {
   fs.rmSync(tempRoot, { recursive: true, force: true });

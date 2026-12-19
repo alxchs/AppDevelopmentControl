@@ -10,6 +10,9 @@ const projects = scanner.scanAll();
 const duration = Date.now() - startTime;
 
 console.log(`Varredura concluída em ${duration}ms! Total de projetos catalogados: ${projects.length}`);
+const detailStart = Date.now();
+await scanner.enrichWorktrees();
+console.log(`Dados das pastas atualizados em ${Date.now() - detailStart}ms.`);
 
 const kpis = db.getKpis();
 console.log('KPIs do Portfólio:', JSON.stringify(kpis, null, 2));

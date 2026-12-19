@@ -19,6 +19,7 @@ fs.mkdirSync(baseDir, { recursive: true });
 
 let db;
 let server;
+let scanner;
 
 function httpReq(port, reqPath, method = 'GET', body = null) {
   return new Promise((resolve, reject) => {
@@ -39,7 +40,7 @@ function httpReq(port, reqPath, method = 'GET', body = null) {
 try {
   console.log('=== SPEC-0010: Suíte de Clareza Real, Snapshots, Offline e Segurança ===');
   db = new AppDb(dbPath);
-  const scanner = new ProjectScanner(db, baseDir, { now: () => '2026-11-25T18:30:00.000Z' });
+  scanner = new ProjectScanner(db, baseDir, { now: () => '2026-11-25T18:30:00.000Z' });
 
   // AC-12: PRAGMA user_version >= 2 e portfolio_snapshots criada
   const uv = db.db.prepare('PRAGMA user_version').get()?.user_version;
@@ -136,6 +137,7 @@ try {
   console.log('\n=== SPEC-0010: Todos os ACs APROVADOS! ===');
 } finally {
   if (server) server.close();
+  if (scanner?.enrichmentQueue) await scanner.enrichmentQueue;
   if (db) db.close();
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 }

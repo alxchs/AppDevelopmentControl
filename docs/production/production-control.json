@@ -8,30 +8,30 @@
     "status": "active",
     "migration_status": "migrated",
     "baseline_at": "2026-11-13T10:00:00-03:00",
-    "last_updated_at": "2026-12-18T17:50:00-03:00",
+    "last_updated_at": "2026-12-19T10:10:00-03:00",
     "last_updated_by": "Claude"
   },
   "summary": {
     "spec_count": 25,
     "task_count": null,
     "status_counts": {
-      "completed": 17,
-      "in_validation": 5,
+      "completed": 18,
+      "in_validation": 4,
       "not_started": 3
     },
     "total_points": 131,
-    "completed_points_equivalent": 84,
-    "remaining_points": 47,
+    "completed_points_equivalent": 89,
+    "remaining_points": 42,
     "original_estimate_hours": 42,
     "current_estimate_hours": 42,
     "actual_hours": null,
     "remaining_estimate_hours": 0,
     "hours_note": "horas existem para SPEC-0007 (24), SPEC-0008 (10) e SPEC-0009 (8); specs legadas 0001 a 0006 com horas desconhecidas",
-    "development_percent": 82,
-    "test_validation_percent": 81,
-    "integration_percent": 82,
-    "documentation_percent": 89,
-    "overall_percent": 84,
+    "development_percent": 86,
+    "test_validation_percent": 85,
+    "integration_percent": 86,
+    "documentation_percent": 91,
+    "overall_percent": 87,
     "percent_rule": "ponderado por pontos sobre as 25 SPECs; overall = media simples das 4 dimensoes",
     "data_confidence": "high"
   },
@@ -1366,7 +1366,7 @@
       "state": "not_started",
       "category": "fila",
       "priority": null,
-      "owner": "Codex",
+      "owner": "Claude",
       "points": 5,
       "points_confidence": "high",
       "points_justification": "Peso 5: fallback automatico na pasta pai, configuracao via env/SQLite/UI, protecao de purpose_override, desambiguacao de nomes repetidos e guarda de rotas.",
@@ -1458,10 +1458,10 @@
       "legacy_ids": [],
       "title": "Pastas paralelas dentro do projeto (branch, spec e situacao)",
       "type": "feature",
-      "state": "in_validation",
-      "category": "em_andamento",
+      "state": "completed",
+      "category": "finalizadas",
       "priority": null,
-      "owner": "Codex",
+      "owner": "Claude",
       "points": 5,
       "points_confidence": "medium",
       "points_justification": "Peso 5: agrupamento pelo vinculo do git, dados por pasta paralela, ligacao com spec e aba nova na pagina do projeto.",
@@ -1474,13 +1474,13 @@
         "note": "horas nao estimadas"
       },
       "progress": {
-        "development": 0,
-        "test_validation": 0,
-        "integration": 0,
-        "documentation": 40,
+        "development": 100,
+        "test_validation": 100,
+        "integration": 100,
+        "documentation": 100,
         "overall_rule": "media simples das 4 dimensoes"
       },
-      "progress_note": "Spec aprovada pelo Alexandre em 17/12/2026; plan e tasks aprovados pela Claude. T1 em correcao de desempenho pela Codex; T2 a T6 pendentes.",
+      "progress_note": "Concluida: T1 a T6, testes e integracao na main pelo /ship- de 19/12/2026.",
       "evidence": [
         {
           "kind": "doc",
@@ -1638,3 +1638,4 @@
   "events_file": "docs/production/production-events.jsonl",
   "last_updated_note": "2026-12-09: SPEC-0021 T12 concluida pela AGY na branch agy/spec-0021-impl (in_validation, handoff e DISCOVERY registrados)"
 }
+

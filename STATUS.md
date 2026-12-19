@@ -1,6 +1,7 @@
 # Status do Projeto — AppDevelopmentControl
 
 ## O que está PRONTO e FUNCIONANDO
+- **Pastas paralelas dentro do projeto (SPEC-0024)** — CONCLUIDA, na `main` (BE `1.8.3`, FE `1.12.0`): aba "Pastas de trabalho" com branch, spec (e de onde veio) e situação; totais sem repetição; busca por pasta e branch. Handoff em `docs/agents/handoffs/2026-12-19_0930_claude_spec-0024.md`.
 - **Sugestões de Ligações entre Projetos (SPEC-0021)** — EM VALIDAÇÃO (`agy/spec-0021-impl`, BE `1.8.0`, FE `1.11.0`, T0 a T12 concluídas; handoff em `docs/agents/handoffs/2026-12-09_0355_agy_spec-0021-sugestoes.md`):
   - Detecção somente leitura e incremental (`src/link-detect.js`, `src/link-search.js`), persistência em SQLite (`src/db.js`), quadro puro (`buildBoard`), gancho pós-varredura e rotas `/api/link-suggestions*` sem CORS (`src/server.js`), seção Sugestões + mapa + aba do projeto + assistente preenchido + manual seção 8.
   - **Itens abertos de desempenho (T11, `evidencia/spec21/perf.md`):** NFR-001 no portfólio real (`18,78%` / `5.368,84 ms` vs alvo `≤ 10%`), NFR-002 carga fria (`656,29 ms`) e 1ª troca de rota (`368,20 ms` vs `≤ 300 ms`), NFR-003 caso extremo `winmerge` (`5.446,55 ms` vs `≤ 3 s`).

@@ -136,6 +136,18 @@
 
 ---
 
+## D-012 — Ligação pasta → spec e dados depois da varredura (SPEC-0024, 2026-12-19)
+
+- **Context:** A FR-002 diz em que ordem procurar a spec de uma pasta; o NFR-002 limita a demora da sincronização.
+- **Problem:** Juntar todas as fontes mostraria specs só mexidas de passagem; calcular tudo dentro da varredura passaria do limite.
+- **Options:** (1) Primeira fonte que der resultado; (2) união de todas as fontes. (A) Detalhes depois da resposta; (B) dentro da varredura.
+- **Decision:** (1) e (A), tomadas pela Claude.
+- **Reason:** (1) segue "a spec vem, nesta ordem"; (A) mantém o botão Sincronizar dentro de +25%.
+- **Trade-offs:** Na primeira varredura os detalhes aparecem alguns segundos depois ("verificando…").
+- **Consequences:** A SPEC-0025 precisa levar esse passo em conta.
+
+---
+
 ## PENDING DECISION
 
 *(Nenhuma dúvida pendente no momento. As specs 001 e 002 estão concluídas e auditadas.)*

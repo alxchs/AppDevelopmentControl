@@ -5,7 +5,8 @@ import { pendingDecisionAt, actionFingerprint } from './actions.js';
 import { countCommitDays } from './timeline.js';
 import { computeHealthStatus, computeSddMaturityScore } from './evaluator.js';
 import { readProductionControl, mapToLegacy, computeProductionMetrics } from './production.js';
-import { getWorktreesForRepo, worktreePathKey, getDaysSinceLastActivity } from './worktrees.js';
+import { getWorktreesForRepo, getWorktreeDetails, getMainHead, getBranchWork, readHeadBranch, worktreePathKey, getDaysSinceLastActivity } from './worktrees.js';
+import { buildCatalog, linkSpecs, readBranchContext } from './spec-links.js';
 
 const SPECS_MASTER_CANDIDATES = ['docs/specs/SPECS.md', 'SPECS.md', 'docs/SPECS.md'];
 
@@ -140,6 +141,9 @@ export class ProjectScanner {
     for (const cp of customPaths) {
       if (fs.existsSync(cp.path)) {
         const name = cp.label || path.basename(cp.path);
+        const common = gitCommonDirForPath(cp.path);
+        // AC-1: pasta monitorada que e paralela de um projeto ja listado fica dentro dele.
+        if (common && projectByGitDir.has(common)) continue;
         if (!mainProjects.has(name)) {
           mainProjects.set(name, {
             name,
@@ -171,6 +175,55 @@ export class ProjectScanner {
     return results;
   }
 
+  enrichWorktrees() {
+    this.enrichmentQueue = (this.enrichmentQueue || Promise.resolve()).catch(() => {}).then(async () => {
+      if (!this.db.db) return;
+      for (const project of this.db.getAllProjects()) {
+        await new Promise(resolve => setImmediate(resolve)); // devolve a vez ao servidor entre projetos
+        if (!this.db.db) return;
+        if (!project.has_git) continue;
+        await this.enrichProject(project);
+      }
+    });
+    return this.enrichmentQueue;
+  }
+
+  // Dados de cada pasta de trabalho (principal e paralelas). So leitura nos projetos monitorados.
+  async enrichProject(project) {
+    const branch = readHeadBranch(project.path);
+    const onMain = !branch || /^(main|master)$/.test(branch);
+    const parallels = project.worktrees.filter(w => w.type === 'worktree' && w.head);
+    const mainHead = parallels.length || !onMain ? await getMainHead(project.path) : null;
+    if (!this.db.db) return;
+    const known = this.db.getKnownSpecs(project.name);
+
+    const work = !onMain && mainHead ? await getBranchWork(project.path, mainHead) : null;
+    if (!this.db.db) return;
+    this.db.setMainFolder(project.name, branch, linkSpecs({
+      catalog: buildCatalog(project.path, known),
+      branch: branch || '',
+      ...(work || {}),
+      context: readBranchContext(project.path, branch)
+    }));
+
+    for (const worktree of parallels) {
+      if (!mainHead) return;
+      if (worktree.comparison_head === mainHead && worktree.ahead !== null && worktree.last_commit_hash && worktree.specs_json !== null) continue;
+      const details = await getWorktreeDetails(worktree, mainHead);
+      if (!this.db.db) return;
+      if (!details) continue;
+      const own = details.ahead > 0 ? await getBranchWork(worktree.path, mainHead, worktree.head) : null;
+      if (!this.db.db) return;
+      const specs = linkSpecs({
+        catalog: buildCatalog(worktree.path, known),
+        branch: worktree.branch,
+        ...(own || {}),
+        context: readBranchContext(worktree.path, worktree.branch)
+      });
+      this.db.updateWorktreeDetails(project.name, worktree, { ...details, specs });
+    }
+  }
+
   scanCanonicalProject(projectDef) {
     try {
       const { name, path: projectPath, worktrees = [], isCustom = false } = projectDef;
@@ -183,7 +236,7 @@ export class ProjectScanner {
       const hasWorktrees = worktrees.length > 0 || (hasGit && fs.existsSync(path.join(gitPath, 'worktrees')));
 
       if (hasGit && hasWorktrees) {
-        const wtList = getWorktreesForRepo(projectPath);
+        const wtList = getWorktreesForRepo(projectPath, this.db.getWorktreeCache(name));
         // O primeiro worktree é o principal; os demais são as pastas de trabalho
         const otherWorktrees = wtList.filter(w => w.type !== 'main');
 
@@ -224,9 +277,15 @@ export class ProjectScanner {
             lastCommitAuthor: data.lastCommitAuthor,
             lastCommitDate: data.lastCommitDate,
             uncommitted_count: data.uncommittedCount || 0,
-            last_modified: data.lastCommitDate || new Date().toISOString(),
-            specs: [],
-            integration: 'unknown',
+            last_modified: data.lastCommitDate || null,
+            specs: data.specs ?? null,
+            changes_key: data.changes_key || null,
+            changed_files: data.changed_files || null,
+            dirty_files: data.dirty_files || [],
+            only_specs: [],
+            integration: data.integration || 'unknown',
+            comparison_head: data.comparison_head || null,
+            status_hash: data.status_hash || null,
             days_since_activity: daysSinceActivity,
             creator,
             prunable: data.prunable,
@@ -261,9 +320,15 @@ export class ProjectScanner {
               lastCommitAuthor: wt.lastCommitAuthor,
               lastCommitDate: wt.lastCommitDate,
               uncommitted_count: wt.uncommittedCount || 0,
-              last_modified: wt.lastCommitDate || new Date().toISOString(),
-              specs: [],
-              integration: 'unknown',
+              last_modified: wt.lastCommitDate || null,
+              specs: wt.specs ?? null,
+              changes_key: wt.changes_key || null,
+              changed_files: wt.changed_files || null,
+              dirty_files: wt.dirty_files || [],
+              only_specs: [],
+              integration: wt.integration || 'unknown',
+              comparison_head: wt.comparison_head || null,
+              status_hash: wt.status_hash || null,
               days_since_activity: daysSinceActivity,
               creator,
               prunable: wt.prunable,
@@ -336,7 +401,7 @@ export class ProjectScanner {
       // Consolidar specs e ações do Alexandre do principal e de todas as worktrees
       const allPathsToScan = [
         { path: projectPath, label: 'Principal' },
-        ...enrichedWorktrees.filter(w => w.type !== 'main' && w.type !== 'leftover' && w.type !== 'gone').map(w => ({ path: w.path, label: w.name }))
+        ...enrichedWorktrees.filter(w => w.type === 'worktree').map(w => ({ path: w.path, label: w.name, worktree: w }))
       ];
       const legacy = this.consolidateSpecsAndActions(allPathsToScan, name);
       let { specs, specsMetrics } = legacy;
@@ -1018,13 +1083,19 @@ export class ProjectScanner {
     const actions = [];
     const seenActionKeys = new Set();
     let detectedSpecsMetrics = null;
+    const mainPath = pathsToScan[0]?.path;
+    const mainHasIndex = mainPath ? this.hasSpecsMaster([{ path: mainPath }]) : false;
 
-    for (const { path: pPath, label } of pathsToScan) {
+    for (const { path: pPath, label, worktree } of pathsToScan) {
+      // SPEC-0024 (FR-004): a principal e a verdade. De uma paralela so vale o arquivo que ela mesma mudou.
+      const own = worktree ? [...(worktree.changed_files || []), ...(worktree.dirty_files || [])] : null;
+      const changed = rel => !own || own.some(f => f === rel || (f.endsWith('/') && rel.startsWith(f)));
+      const onlySpecs = [];
       // 1. Decisões em caminhos conhecidos (DECISIONS.md, docs/12-decisoes.md, docs/decisoes.md)
       const decisionCandidates = ['DECISIONS.md', 'docs/12-decisoes.md', 'docs/decisoes.md', 'docs/DECISIONS.md'];
       for (const relDec of decisionCandidates) {
         const decisionsPath = path.join(pPath, relDec);
-        if (fs.existsSync(decisionsPath)) {
+        if (changed(relDec) && fs.existsSync(decisionsPath)) {
           try {
             const dContent = fs.readFileSync(decisionsPath, 'utf8');
             const lines = dContent.split('\n');
@@ -1067,7 +1138,7 @@ export class ProjectScanner {
       const filaCandidates = ['docs/qualidade/FILA.md', 'FILA.md', 'docs/FILA.md'];
       for (const relFila of filaCandidates) {
         const filaPath = path.join(pPath, relFila);
-        if (fs.existsSync(filaPath)) {
+        if (changed(relFila) && fs.existsSync(filaPath)) {
           try {
             const fContent = fs.readFileSync(filaPath, 'utf8');
             const lines = fContent.split('\n');
@@ -1129,6 +1200,9 @@ export class ProjectScanner {
             const specFolder = entry.name;
             const tasksPath = path.join(specsDir, specFolder, 'tasks.md');
             const specPath = path.join(specsDir, specFolder, 'spec.md');
+            const specChanged = changed(`docs/specs/${specFolder}/spec.md`);
+            const tasksChanged = changed(`docs/specs/${specFolder}/tasks.md`);
+            if (worktree && !specChanged && !tasksChanged && !changed(`docs/specs/${specFolder}/plan.md`)) continue;
 
             let totalTasks = 0;
             let completedTasks = 0;
@@ -1175,7 +1249,7 @@ export class ProjectScanner {
                     }
                   }
                 }
-                if (found) {
+                if (found && specChanged) {
                   const title = `Aprovação/Decisão Pendente em ${specFolder}`;
                   const key = `${specFolder}_${title}`;
                   if (!seenActionKeys.has(key)) {
@@ -1217,7 +1291,7 @@ export class ProjectScanner {
                     if (taskName && pendingTasksList.length < 5) {
                       pendingTasksList.push(taskName);
                     }
-                    if (/Alexandre|Aprovação|Decisão/i.test(tl) && !/aprovad[ao]|autorizad[ao]/i.test(tl)) {
+                    if (tasksChanged && /Alexandre|Aprovação|Decisão/i.test(tl) && !/aprovad[ao]|autorizad[ao]/i.test(tl)) {
                       const title = taskName;
                       const key = `${specFolder}_${title}`;
                       if (!seenActionKeys.has(key)) {
@@ -1238,8 +1312,14 @@ export class ProjectScanner {
               } catch (e) {}
             }
 
-            // Não sobrescrever spec existente se já foi concluída no principal
-            if (!specsMap.has(specFolder) || (status === 'done' && specsMap.get(specFolder).status !== 'done')) {
+            // Spec de paralela nunca soma: so e listada quando a principal nao a tem (AC-10).
+            if (worktree) {
+              if (!fs.existsSync(path.join(mainPath, 'docs', 'specs', specFolder))) {
+                onlySpecs.push({ id: specFolder, title: summary || specFolder, state: status });
+              }
+              continue;
+            }
+            if (!specsMap.has(specFolder)) {
               const prev = specsMap.get(specFolder);
               specsMap.set(specFolder, {
                 spec_id: specFolder,
@@ -1261,7 +1341,8 @@ export class ProjectScanner {
 
       // 5. Ingestão de docs/specs/SPECS.md ou SPECS.md (Mestre de Pesos e Categorias)
       const specsMasterCandidates = ['docs/specs/SPECS.md', 'SPECS.md', 'docs/SPECS.md'];
-      for (const relSpecs of specsMasterCandidates) {
+      // Indice de paralela so quando a principal nao tem nenhum (D-006).
+      for (const relSpecs of (worktree && mainHasIndex ? [] : specsMasterCandidates)) {
         const specsMasterPath = path.join(pPath, relSpecs);
         if (fs.existsSync(specsMasterPath)) {
           try {
@@ -1351,6 +1432,7 @@ export class ProjectScanner {
           } catch (e) {}
         }
       }
+      if (worktree) worktree.only_specs = onlySpecs;
     }
 
     return { specs: Array.from(specsMap.values()), alexandreActions: actions, specsMetrics: detectedSpecsMetrics };

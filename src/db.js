@@ -118,6 +118,8 @@ export class AppDb {
         branch TEXT,
         type TEXT DEFAULT 'worktree',
         head TEXT,
+        comparison_head TEXT,
+        status_hash TEXT,
         ahead INTEGER DEFAULT 0,
         behind INTEGER DEFAULT 0,
         last_commit_hash TEXT,
@@ -287,18 +289,43 @@ export class AppDb {
   }
 
   // Migracao versionada via PRAGMA user_version: evita rodar dezenas de ALTER TABLE a cada boot.
+  ensureColumns(table, cols) {
+    const existing = new Set(this.db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name));
+    for (const [name, def] of cols) {
+      if (!existing.has(name)) {
+        this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${def}`);
+      }
+    }
+  }
+
+  // SPEC-0024: colunas novas conferidas sempre, fora da trava de user_version (o painel em uso ja esta na versao 3).
+  migrateWorktreeColumns() {
+    this.ensureColumns('project_worktrees', [
+      ['comparison_head', 'TEXT'],
+      ['status_hash', 'TEXT'],
+      ['changes_key', 'TEXT'],
+      ['changed_files_json', 'TEXT'],
+      ['only_specs_json', 'TEXT']
+    ]);
+    this.ensureColumns('projects', [
+      ['main_branch', 'TEXT'],
+      ['main_specs_json', 'TEXT']
+    ]);
+  }
+
+  setMainFolder(projectName, branch, specs) {
+    this.prepareCached('UPDATE projects SET main_branch = ?, main_specs_json = ? WHERE name = ?').run(branch, JSON.stringify(specs), projectName);
+  }
+
+  getKnownSpecs(projectName) {
+    return this.prepareCached('SELECT spec_id AS id, spec_name AS title, status AS state FROM project_specs WHERE project_name = ?').all(projectName);
+  }
+
   migrateSchema() {
+    this.migrateWorktreeColumns();
     const version = this.db.prepare('PRAGMA user_version').get()?.user_version ?? 0;
     if (version >= 2) return;
-
-    const ensureColumns = (table, cols) => {
-      const existing = new Set(this.db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name));
-      for (const [name, def] of cols) {
-        if (!existing.has(name)) {
-          this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${def}`);
-        }
-      }
-    };
+    const ensureColumns = (table, cols) => this.ensureColumns(table, cols);
 
     ensureColumns('projects', [
       ['total_points', 'INTEGER DEFAULT 0'],
@@ -726,19 +753,30 @@ export class AppDb {
     `).all(projectName, limit);
   }
 
+  getWorktreeCache(projectName) {
+    return this.prepareCached('SELECT * FROM project_worktrees WHERE project_name = ?').all(projectName).map(w => ({
+      ...w,
+      specs: w.specs_json ? JSON.parse(w.specs_json) : null,
+      changed_files: w.changed_files_json ? JSON.parse(w.changed_files_json) : null,
+      lastCommit: w.last_commit_hash ? { hash: w.last_commit_hash, message: w.last_commit_message } : null,
+      lastCommitAuthor: w.last_commit_author,
+      lastCommitDate: w.last_commit_date
+    }));
+  }
+
   saveWorktrees(projectName, worktrees) {
     this.prepareCached('DELETE FROM project_worktrees WHERE project_name = ?').run(projectName);
     const stmt = this.prepareCached(`
       INSERT INTO project_worktrees (
-        project_name, name, path, branch, type, head, ahead, behind,
+        project_name, name, path, branch, type, head, comparison_head, status_hash, ahead, behind,
         last_commit_hash, last_commit_message, last_commit_author, last_commit_date,
         uncommitted_count, last_modified, integration, days_since_activity,
-        creator, specs_json, prunable, locked
+        creator, specs_json, prunable, locked, changes_key, changed_files_json, only_specs_json
       ) VALUES (
-        @project_name, @name, @path, @branch, @type, @head, @ahead, @behind,
+        @project_name, @name, @path, @branch, @type, @head, @comparison_head, @status_hash, @ahead, @behind,
         @last_commit_hash, @last_commit_message, @last_commit_author, @last_commit_date,
         @uncommitted_count, @last_modified, @integration, @days_since_activity,
-        @creator, @specs_json, @prunable, @locked
+        @creator, @specs_json, @prunable, @locked, @changes_key, @changed_files_json, @only_specs_json
       )
     `);
     for (const w of worktrees) {
@@ -749,6 +787,8 @@ export class AppDb {
         branch: w.branch || 'main',
         type: w.type || 'worktree',
         head: w.head || null,
+        comparison_head: w.comparison_head || null,
+        status_hash: w.status_hash || null,
         ahead: w.ahead ?? null,
         behind: w.behind ?? null,
         last_commit_hash: w.lastCommit?.hash || null,
@@ -761,10 +801,32 @@ export class AppDb {
         days_since_activity: w.days_since_activity || null,
         creator: w.creator || 'unknown',
         specs_json: w.specs ? JSON.stringify(w.specs) : null,
+        changes_key: w.changes_key || null,
+        changed_files_json: w.changed_files ? JSON.stringify(w.changed_files) : null,
+        only_specs_json: w.only_specs ? JSON.stringify(w.only_specs) : null,
         prunable: w.prunable ? 1 : 0,
         locked: w.locked ? 1 : 0
       });
     }
+  }
+
+  updateWorktreeDetails(projectName, worktree, details) {
+    this.prepareCached(`UPDATE project_worktrees SET
+      comparison_head = @comparison_head, ahead = @ahead, behind = @behind,
+      last_commit_hash = @last_commit_hash, last_commit_message = @last_commit_message,
+      last_commit_author = @last_commit_author, last_commit_date = @last_commit_date,
+      integration = @integration, days_since_activity = @days_since_activity,
+      specs_json = @specs_json, last_modified = @last_commit_date
+      WHERE project_name = @project_name AND path = @path AND head = @head AND status_hash = @status_hash
+    `).run({
+      comparison_head: details.comparison_head, ahead: details.ahead, behind: details.behind,
+      last_commit_hash: details.last_commit_hash, last_commit_message: details.last_commit_message,
+      last_commit_author: details.last_commit_author, last_commit_date: details.last_commit_date,
+      integration: details.integration, specs_json: JSON.stringify(details.specs),
+      days_since_activity: worktree.uncommitted_count > 0 ? 0 : Math.max(0, Math.floor((Date.now() - new Date(details.last_commit_date).getTime()) / 86400000)),
+      project_name: projectName, path: worktree.path,
+      head: worktree.head, status_hash: worktree.status_hash
+    });
   }
 
   setSpecsSource(projectName, source) {
@@ -955,7 +1017,7 @@ export class AppDb {
       const specsContent = (specsList || []).map(s => `${s.spec_id} ${s.spec_name} ${s.summary}`).join(' ');
       const actionsContent = (actionsList || []).map(a => `${a.title} ${a.snippet}`).join(' ');
       const worktreesContent = (worktreesList || []).map(w => {
-        const specsStr = w.specs ? w.specs.map(s => s.specId || s.spec_id || '').join(' ') : '';
+        const specsStr = w.specs ? w.specs.map(s => s.id || '').join(' ') : '';
         return `${w.name} ${w.branch || ''} ${w.type || ''} ${specsStr}`;
       }).join(' ');
       this.db.prepare(`
@@ -974,7 +1036,7 @@ export class AppDb {
         const specsContent = (specsList || []).map(s => `${s.spec_id} ${s.spec_name} ${s.summary}`).join(' ');
         const actionsContent = (actionsList || []).map(a => `${a.title} ${a.snippet}`).join(' ');
         const worktreesContent = (worktreesList || []).map(w => {
-          const specsStr = w.specs ? w.specs.map(s => s.specId || s.spec_id || '').join(' ') : '';
+          const specsStr = w.specs ? w.specs.map(s => s.id || '').join(' ') : '';
           return `${w.name} ${w.branch || ''} ${w.type || ''} ${specsStr}`;
         }).join(' ');
         this.db.prepare(`
@@ -1042,6 +1104,7 @@ export class AppDb {
     if (p.doc_health) p.doc_health = parse(p.doc_health);
     if (p.commands) p.commands = parse(p.commands, []);
     p.divergence_alerts = parse(p.divergence_alerts_json, []);
+    p.main_specs = parse(p.main_specs_json);
   }
 
   getAllProjects() {
@@ -1169,6 +1232,16 @@ export class AppDb {
   // SPEC-0019: indice local da busca Ctrl+K (projetos, titulos de specs, pendencias e commits), so do banco.
   getSearchIndex() {
     const projects = this.prepareCached('SELECT name, purpose, stack, health_status, current_phase FROM projects ORDER BY name').all();
+    // SPEC-0024 (AC-15): pasta, branch e spec de cada paralela levam ao projeto principal.
+    const folders = new Map();
+    for (const w of this.prepareCached('SELECT project_name, name, branch, type, specs_json, only_specs_json FROM project_worktrees').all()) {
+      const specTerms = [w.specs_json, w.only_specs_json].flatMap(json => {
+        try { return (JSON.parse(json) || []).flatMap(s => [s.id, s.folder, s.title]); } catch (e) { return []; }
+      });
+      const terms = [w.name, w.type === 'worktree' ? w.branch : '', ...specTerms].filter(Boolean);
+      folders.set(w.project_name, [...(folders.get(w.project_name) || []), ...terms]);
+    }
+    for (const p of projects) p.folders = Array.from(new Set(folders.get(p.name) || [])).join(' ');
     const specs = new Map();
     for (const s of this.prepareCached('SELECT project_name, spec_id, spec_name, summary, status FROM project_specs').all()) {
       specs.set(`${s.project_name}\u0000${s.spec_id}`, { project: s.project_name, id: s.spec_id, title: s.spec_name || s.summary || s.spec_id, state: s.status });

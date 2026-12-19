@@ -12,6 +12,7 @@ import { initInboxPage, setInboxActions, onInboxChange, inboxHref, sortOpen } fr
 import { initLinksPage } from './js/links.js';
 import { initLinksWizard } from './js/links-wizard.js';
 import { startSyncFeedback, syncErrorMessage } from './js/sync-button.js';
+import { initWorktrees, parallelsOf, summaryText, folderTerms } from './js/worktrees.js';
 
 let allProjects = [];
 let allAlexandreActions = [];
@@ -41,6 +42,7 @@ function groupOf(p) {
 document.addEventListener('DOMContentLoaded', async () => {
   setupEventListeners();
   initThemeMenu();
+  initWorktrees();
   initTimeline();
   initDepMap();
   initInboxPage({ onShow: () => { closeDrawer(); closeModal(); } });
@@ -486,7 +488,7 @@ function intelligentSearch(query, list) {
     const healthLower = (item.health_status || '').toLowerCase();
     const tagLower = (item.last_tag || '').toLowerCase();
     const agentLower = (item.last_agent || '').toLowerCase();
-    const worktreesLower = (item.worktrees || []).map(w => w.name.toLowerCase()).join(' ');
+    const worktreesLower = folderTerms(item);
 
     for (const term of terms) {
       if (nameLower === term) score += 50;
@@ -536,7 +538,7 @@ function applyFilterAndRender() {
   } else if (currentFilter === 'health-paused') {
     filtered = filtered.filter(p => groupOf(p) === 'paused');
   } else if (currentFilter === 'with-worktrees') {
-    filtered = filtered.filter(p => p.worktrees && p.worktrees.length > 0);
+    filtered = filtered.filter(p => parallelsOf(p).length > 0);
   } else if (currentFilter === 'tree-dirty') {
     filtered = filtered.filter(p => p.worktree_clean === 0);
   }
@@ -672,7 +674,7 @@ function renderFilters() {
   const counts = Object.fromEntries(UX_GROUPS.map(g => [g.key, 0]));
   for (const p of allProjects) counts[groupOf(p)]++;
   const dirtyCount = allProjects.filter(p => p.worktree_clean === 0).length;
-  const wtCount = allProjects.filter(p => p.worktrees && p.worktrees.length > 0).length;
+  const wtCount = allProjects.filter(p => parallelsOf(p).length > 0).length;
 
   const items = [
     { key: 'all', label: 'Todos', n: allProjects.length },
@@ -702,7 +704,7 @@ function renderProjectRow(p, max30) {
   return `<div class="ux-row" data-action="open-drawer" data-project="${escapeHtml(p.name)}" tabindex="0">
     <div class="ux-r-name"><span class="ux-dot ${escapeHtml(p.health_status)}" title="${escapeHtml(p.health_reason || '')}"></span>
       <div><a class="ux-r-link" href="${pageHref(p.name)}" data-action="open-page"><strong>${escapeHtml(p.name)}</strong></a><span class="ux-r-stack">${escapeHtml(p.stack || '')}</span></div></div>
-    <div class="ux-r-what"><p>${escapeHtml(cleanText(p.purpose) || 'Propósito não documentado')}</p>${next}</div>
+    <div class="ux-r-what"><p>${escapeHtml(cleanText(p.purpose) || 'Propósito não documentado')}</p>${next}${summaryText(p) ? `<p class="ux-next ux-r-folders">${escapeHtml(summaryText(p))}</p>` : ''}</div>
     <div class="ux-r-act"><div class="ux-spark"><div class="ux-spark-bar"><span style="width:${w}%"></span></div>${fmt(p.changes_30d)}</div></div>
     <div class="ux-r-specs">${specs}</div>
     <div class="ux-r-flag">${flag}${dirty}${prodAlerts}${prodRejected}</div>
@@ -897,16 +899,17 @@ async function openProjectModal(projectName) {
     // Worktrees
     const wtBox = document.getElementById('modal-worktrees-box');
     const wtList = document.getElementById('modal-worktrees-list');
-    if (p.worktrees && p.worktrees.length > 0) {
+    const parallels = parallelsOf(p);
+    if (parallels.length > 0) {
       wtBox.classList.remove('hidden');
-      document.getElementById('modal-worktrees-count').innerText = p.worktrees.length;
-      wtList.innerHTML = p.worktrees.map(w => `
+      document.getElementById('modal-worktrees-count').innerText = parallels.length;
+      wtList.innerHTML = parallels.map(w => `
         <div class="flex items-center justify-between text-xs py-1.5 px-2 bg-slate-900 rounded-lg border border-slate-800/80">
           <div class="flex items-center gap-2">
             <span class="font-bold text-slate-200">${escapeHtml(w.name)}</span>
             <span class="text-[10px] font-mono text-indigo-300 bg-indigo-950/60 px-1.5 py-0.5 rounded border border-indigo-500/20">${escapeHtml(w.branch)}</span>
           </div>
-          <span class="text-[10px] text-slate-500 font-mono">${w.last_modified ? w.last_modified.slice(0, 10) : ''}</span>
+          <span class="text-[10px] text-slate-500 font-mono">${w.last_commit_date ? w.last_commit_date.slice(0, 10) : ''}</span>
         </div>
       `).join('');
     } else {

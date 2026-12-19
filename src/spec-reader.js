@@ -97,6 +97,8 @@ function locate(db, project, spec, dirCache) {
   return null;
 }
 
+const branchSpec = (s) => ({ id: s.id, source_worktree: s.origin, source_files: [], legacy_ids: [] });
+
 // Une as duas fontes de spec do banco num formato unico.
 function mergedSpecs(db, projectName) {
   const scanned = db.prepareCached('SELECT * FROM project_specs WHERE project_name = ? ORDER BY spec_id ASC').all(projectName);
@@ -138,6 +140,20 @@ function mergedSpecs(db, projectName) {
   return Array.from(byId.values());
 }
 
+// SPEC-0024 (AC-10): specs que so existem em pasta paralela. Aparecem marcadas e nao entram nos totais.
+function branchOnlySpecs(db, projectName, knownIds) {
+  const rows = db.prepareCached("SELECT name, branch, only_specs_json FROM project_worktrees WHERE project_name = ? AND type = 'worktree' ORDER BY name").all(projectName);
+  const byId = new Map();
+  for (const row of rows) {
+    for (const s of parse(row.only_specs_json) || []) {
+      if (knownIds.has(s.id)) continue;
+      if (!byId.has(s.id)) byId.set(s.id, { id: s.id, title: s.title, state: s.state, origin: row.name, branches: [] });
+      byId.get(s.id).branches.push(row.branch);
+    }
+  }
+  return Array.from(byId.values());
+}
+
 export function listProjectSpecs(db, projectName) {
   const project = db.prepareCached('SELECT name, path FROM projects WHERE name = ?').get(projectName);
   if (!project) return null;
@@ -151,7 +167,13 @@ export function listProjectSpecs(db, projectName) {
   });
   const counts = Object.fromEntries(SPEC_GROUPS.map((g) => [g.key, 0]));
   for (const s of specs) counts[s.group]++;
-  return { name: project.name, groups: SPEC_GROUPS, counts, specs };
+  const branch_only = branchOnlySpecs(db, projectName, new Set(specs.map((s) => s.id))).map((s) => {
+    const loc = locate(db, project, branchSpec(s), dirCache);
+    const files = { spec: false, plan: false, tasks: false };
+    if (loc) for (const k of DOC_KINDS) files[k] = fs.existsSync(path.join(loc.specsRoot, loc.folder, `${k}.md`));
+    return { ...s, points: null, group: 'branch', folder: loc ? `docs/specs/${loc.folder}` : null, files };
+  });
+  return { name: project.name, groups: SPEC_GROUPS, counts, specs, branch_only };
 }
 
 // Caixas "- [x]" / "- [ ]"; sem caixas, linhas de tabela "| T1 | ..." (feita se disser FEITO, CONCLUIDO, DONE ou tiver ✅).
@@ -171,7 +193,11 @@ export function readSpecDoc(db, projectName, specId, kind) {
   if (!DOC_KINDS.includes(kind)) fail(400, 'Tipo de documento inválido');
   const project = db.prepareCached('SELECT name, path FROM projects WHERE name = ?').get(projectName);
   if (!project) fail(404, 'Projeto não encontrado');
-  const spec = mergedSpecs(db, projectName).find((s) => s.id === specId);
+  let spec = mergedSpecs(db, projectName).find((s) => s.id === specId);
+  if (!spec) {
+    const only = branchOnlySpecs(db, projectName, new Set()).find((s) => s.id === specId);
+    if (only) spec = branchSpec(only);
+  }
   if (!spec) fail(404, 'Spec não encontrada neste projeto');
 
   const base = { id: spec.id, kind, exists: false, folder: null, origin: null, content: '', truncated: false, size: 0, tasks: null };

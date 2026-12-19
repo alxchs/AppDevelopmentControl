@@ -102,7 +102,17 @@ export function initProjectPage({ onShow = () => {}, onHide = () => {} } = {}) {
   }
 
   function listHtml(list) {
-    if (!list.specs.length) return '<p class="ux-pp-empty">Nenhuma spec registrada.</p>';
+    const only = list.branch_only || [];
+    if (!list.specs.length && !only.length) return '<p class="ux-pp-empty">Nenhuma spec registrada.</p>';
+    // SPEC-0024 (AC-10): specs que so existem numa branch, fora das contagens e dos pontos.
+    const onlyHtml = only.length ? `<div class="ux-pp-group" role="group" aria-label="Só em branch">
+        <h3 class="ux-pp-group-title"><span class="ux-pp-gdot branch" aria-hidden="true"></span>Só em branch <span>${only.length}</span></h3>
+        ${only.map((s) => `<a class="ux-pp-spec" href="${pageHref(list.name, s.id)}" data-spec="${escapeHtml(s.id)}" tabindex="-1">
+            <span class="ux-pp-spec-top"><code>${escapeHtml(s.id)}</code></span>
+            <span class="ux-pp-spec-title">${escapeHtml(s.title)}</span>
+            <span class="ux-muted ux-small">só em ${escapeHtml(s.branches.join(', '))}</span>
+          </a>`).join('')}
+      </div>` : '';
     return list.groups.map((g) => {
       const items = list.specs.filter((s) => s.group === g.key);
       if (!items.length) return '';
@@ -117,7 +127,7 @@ export function initProjectPage({ onShow = () => {}, onHide = () => {} } = {}) {
           </a>`;
         }).join('')}
       </div>`;
-    }).join('');
+    }).join('') + onlyHtml;
   }
 
   function render() {
@@ -148,7 +158,8 @@ export function initProjectPage({ onShow = () => {}, onHide = () => {} } = {}) {
       `<span class="ux-pp-chip ${s.group}">${escapeHtml(STATE_LABEL[s.state] || s.state || '—')}</span>`,
       s.owner ? `<span>Dono: <b>${escapeHtml(s.owner)}</b></span>` : '',
       s.points != null ? `<span><b>${pts(s.points)}</b></span>` : '',
-      s.origin ? `<span class="ux-pp-origin">da worktree ${escapeHtml(s.origin)}</span>` : ''
+      s.origin ? `<span class="ux-pp-origin">da worktree ${escapeHtml(s.origin)}</span>` : '',
+      s.branches ? `<span class="ux-pp-origin">só em ${escapeHtml(s.branches.join(', '))}</span>` : ''
     ].filter(Boolean).join('');
     return `
       <button type="button" class="ux-btn ux-ghost ux-pp-reader-back" data-pp-back>← Specs</button>
@@ -167,7 +178,7 @@ export function initProjectPage({ onShow = () => {}, onHide = () => {} } = {}) {
   async function showSpec(specId, kind, { focus = false } = {}) {
     const reader = document.getElementById('ux-pp-reader');
     const body = document.getElementById('ux-pp-body');
-    const s = state.list.specs.find((x) => x.id === specId);
+    const s = [...state.list.specs, ...(state.list.branch_only || [])].find((x) => x.id === specId);
     page.querySelectorAll('.ux-pp-spec').forEach((el) => {
       const on = el.dataset.spec === specId;
       el.classList.toggle('selected', on);

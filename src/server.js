@@ -422,6 +422,9 @@ export function createServer(deps = {}) {
       scanState.lastScanAt = new Date().toISOString();
       scanState.lastScanDurationMs = duration;
       scanState.lastScanCount = scanned.length;
+      if (typeof scanner.enrichWorktrees === 'function') {
+        setImmediate(() => scanner.enrichWorktrees().catch(e => console.error('Erro nos dados das pastas:', e.message)));
+      }
       // Dispara busca incremental de sugestoes em background sem atrasar nem derrubar a varredura (D-6)
       scheduleLinkSearch();
       return { alreadyRunning: false, count: scanned.length, durationMs: duration };
