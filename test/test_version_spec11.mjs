@@ -46,7 +46,8 @@ try {
   const appJs = fs.readFileSync(path.join('public', 'app.js'), 'utf8');
   assert(html.includes('id="version-pill"'), 'index.html deve ter #version-pill');
   assert(appJs.includes('FRONTEND_VERSION') && appJs.includes('renderVersions'), 'app.js deve exibir FRONTEND_VERSION e backendVersion');
-  assert(appJs.includes('Atualizado às'), 'app.js deve exibir hora exata da atualizacao');
+  const { describeScan } = await import('../public/js/scan-watch.js');
+  assert(describeScan({ lastScanAt: new Date().toISOString() }, { projectCount: 1 }).text.startsWith('Atualizado às'), 'o cabecalho deve exibir hora exata da atualizacao');
   console.log('PASS [AC-3] UI exibe hora de atualizacao e versoes BE/FE');
 
   const out = execFileSync('node', ['tools/check-version-bump.mjs'], {

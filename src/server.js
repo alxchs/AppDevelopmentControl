@@ -14,6 +14,9 @@ import { buildBoard, MAX_PROOFS } from './link-detect.js';
 import { repoGroupOf, searchPortfolioLinks } from './link-search.js';
 import { isPathWithinAllowedRoots } from './paths.js';
 import { planWrite, applyWrite, planRemove, applyRemove, undoWrite } from './project-writer.js';
+import { ProjectScanner } from './scanner.js';
+import { runScanJob } from './scan-runner.js';
+import { applyScan } from './scan-apply.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -35,7 +38,6 @@ let defaultDeps = null;
 async function getDefaultDeps() {
   if (!defaultDeps) {
     const { AppDb } = await import('./db.js');
-    const { ProjectScanner } = await import('./scanner.js');
     const d = new AppDb();
     defaultDeps = { db: d, scanner: new ProjectScanner(d) };
   }
@@ -401,39 +403,99 @@ export function createServer(deps = {}) {
     linkTokens.delete(token);
     return { ok: true, sha256: entry.sha256 };
   }
+  // SPEC-0025: a varredura do scanner de verdade roda em outra linha de execucao e e aplicada de uma vez;
+  // um scanner simulado (testes) continua rodando direto.
   const scanState = {
     isScanning: false,
-    lastScanAt: null,
+    scanStartedAt: null,
+    lastScanAt: null, // hora dos dados mostrados: a ultima varredura APLICADA, guardada no banco
     lastScanDurationMs: null,
     lastScanCount: null,
-    lastScanError: null
+    lastScanError: null,
+    failedProjects: []
   };
+  const scanJob = typeof deps.runScanJob === 'function' ? deps.runScanJob : runScanJob;
+  const scanAbort = new AbortController();
+  let duringScan = null; // o que o usuario gravou enquanto a varredura roda (FR-003)
+  let scanStateRestored = false;
 
-  function runScan(scanner) {
+  function restoreScanState(db) {
+    if (scanStateRestored || typeof db?.getSetting !== 'function' || !db.db) return;
+    scanStateRestored = true;
+    const last = db.getSetting('last_scan');
+    if (!last) return;
+    scanState.lastScanAt = last.at;
+    scanState.lastScanDurationMs = last.durationMs;
+    scanState.lastScanCount = last.count;
+    scanState.failedProjects = last.failures || [];
+  }
+
+  const scanOptions = scanner => ({
+    baseDir: scanner.baseDir,
+    now: scanner.fixedNow?.(),
+    gitTimeoutMs: scanner.gitTimeoutMs,
+    gitCommand: scanner.gitCommand
+  });
+
+  // Uma varredura inteira; devolve quantos projetos leu.
+  async function scanAndApply(scanner, startTime) {
+    const { db } = resolvedDeps;
+    if (!(scanner instanceof ProjectScanner)) {
+      const count = scanner.scanAll().length;
+      if (typeof scanner.enrichWorktrees === 'function') {
+        setImmediate(() => scanner.enrichWorktrees().catch(e => console.error('Erro nos dados das pastas:', e.message)));
+      }
+      scanState.lastScanAt = new Date().toISOString();
+      scanState.lastScanDurationMs = Date.now() - startTime;
+      scanState.lastScanCount = count;
+      return count;
+    }
+    const scan = await scanJob({ kind: 'all', snapshot: db.getScanSnapshot(), options: scanOptions(scanner), signal: scanAbort.signal });
+    if (serverClosing || !db.db) throw new Error('varredura interrompida');
+    const meta = { at: new Date().toISOString(), durationMs: Date.now() - startTime, count: scan.count, failures: scan.failures };
+    applyScan(db, scan, { keep: duringScan.registered, skipImport: duringScan.linked, meta });
+    scanState.lastScanAt = meta.at;
+    scanState.lastScanDurationMs = meta.durationMs;
+    scanState.lastScanCount = meta.count;
+    scanState.failedProjects = meta.failures;
+    return meta.count;
+  }
+
+  async function runScan(scanner) {
+    restoreScanState(resolvedDeps.db);
     if (scanState.isScanning) {
       return { alreadyRunning: true, count: scanState.lastScanCount ?? 0, durationMs: scanState.lastScanDurationMs ?? 0 };
     }
     scanState.isScanning = true;
+    scanState.scanStartedAt = new Date().toISOString();
     scanState.lastScanError = null;
+    duringScan = { registered: new Set(), linked: new Set() };
     const startTime = Date.now();
     try {
-      const scanned = scanner.scanAll();
-      const duration = Date.now() - startTime;
-      scanState.lastScanAt = new Date().toISOString();
-      scanState.lastScanDurationMs = duration;
-      scanState.lastScanCount = scanned.length;
-      if (typeof scanner.enrichWorktrees === 'function') {
-        setImmediate(() => scanner.enrichWorktrees().catch(e => console.error('Erro nos dados das pastas:', e.message)));
-      }
+      const count = await scanAndApply(scanner, startTime);
       // Dispara busca incremental de sugestoes em background sem atrasar nem derrubar a varredura (D-6)
       scheduleLinkSearch();
-      return { alreadyRunning: false, count: scanned.length, durationMs: duration };
+      return { alreadyRunning: false, count, durationMs: scanState.lastScanDurationMs };
     } catch (e) {
       scanState.lastScanError = e.message;
       throw e;
     } finally {
       scanState.isScanning = false;
+      scanState.scanStartedAt = null;
+      duringScan = null;
     }
+  }
+
+  // Registro manual de uma pasta, sem segurar o painel (A7).
+  async function scanOneProject(scanner, projectPath, label) {
+    const { db } = resolvedDeps;
+    if (!(scanner instanceof ProjectScanner)) return scanner.scanSingleProject(projectPath, label, true);
+    duringScan?.registered.add(label);
+    const options = { ...scanOptions(scanner), path: projectPath, label };
+    const scan = await scanJob({ kind: 'project', snapshot: db.getScanSnapshot(), options, signal: scanAbort.signal });
+    applyScan(db, scan);
+    duringScan?.registered.add(label); // a varredura pode ter comecado enquanto a pasta era lida
+    return scan.project;
   }
 
   const server = http.createServer(async (req, res) => {
@@ -442,6 +504,7 @@ export function createServer(deps = {}) {
         resolvedDeps = await getDefaultDeps();
       }
       const { db, scanner } = resolvedDeps;
+      restoreScanState(db);
       let parsedUrl;
       try {
         parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -719,6 +782,7 @@ export function createServer(deps = {}) {
             insertStart: resW.insertStart,
             insertEnd: resW.insertEnd,
           });
+          duringScan?.linked.add(link.from);
           const undoToken = issueLinkToken({ project: proj.name, op: 'undo', linkKey: key, sha256: resW.newSha256 });
           return sendNoCorsJson(res, 200, {
             success: true,
@@ -769,6 +833,7 @@ export function createServer(deps = {}) {
             return sendNoCorsJson(res, st, { error: resR.reason, code: resR.code });
           }
           db.markLinkUndone(key, resR.removedAt);
+          duringScan?.linked.add(projName);
           return sendNoCorsJson(res, 200, { success: true, link_key: key, removedAt: resR.removedAt });
         }
 
@@ -790,6 +855,7 @@ export function createServer(deps = {}) {
             return sendNoCorsJson(res, st, { error: resU.reason, code: resU.code });
           }
           db.markLinkUndone(key, resU.undoneAt);
+          duringScan?.linked.add(projName);
           return sendNoCorsJson(res, 200, { success: true, link_key: key, undoneAt: resU.undoneAt });
         }
       }
@@ -975,7 +1041,7 @@ export function createServer(deps = {}) {
           }
           const label = body.label || path.basename(resolvedPath);
           db.addMonitoredPath(resolvedPath, label);
-          const scanned = scanner.scanSingleProject(resolvedPath, label, true);
+          const scanned = await scanOneProject(scanner, resolvedPath, label);
           return sendJson(res, 200, { success: true, project: scanned });
         } catch (e) {
           const status = e.statusCode || 500;
@@ -986,7 +1052,7 @@ export function createServer(deps = {}) {
       // 7. Disparar Varredura Manual
       if ((pathname === '/api/scan' || pathname === '/api/rescan') && method === 'POST') {
         try {
-          const result = runScan(scanner);
+          const result = await runScan(scanner);
           const kpis = db.getKpis();
           return sendJson(res, 200, { success: true, ...result, kpis, scanState });
         } catch (e) {
@@ -998,6 +1064,8 @@ export function createServer(deps = {}) {
       if (pathname === '/api/status' && method === 'GET') {
         return sendJson(res, 200, {
           ...scanState,
+          // tempo da varredura medido no servidor: o relogio de quem abre pela rede pode estar errado
+          scanElapsedMs: scanState.isScanning ? Date.now() - Date.parse(scanState.scanStartedAt) : null,
           backendVersion: BACKEND_VERSION,
           autoScanIntervalMs: AUTO_SCAN_INTERVAL_MS
         });
@@ -1117,9 +1185,13 @@ export function createServer(deps = {}) {
     }
   });
 
-  server.on('close', () => {
+  // Ao fechar, a varredura em andamento e encerrada ja (o evento 'close' so vem depois do ultimo pedido).
+  const closeServer = server.close.bind(server);
+  server.close = callback => {
     serverClosing = true;
-  });
+    scanAbort.abort();
+    return closeServer(callback);
+  };
 
   server.runScan = async () => {
     if (!resolvedDeps) resolvedDeps = await getDefaultDeps();

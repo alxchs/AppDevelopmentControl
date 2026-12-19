@@ -9,6 +9,37 @@ import { linkKey } from './project-links.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// Linha de project_worktrees; tambem usada pelo gravador da varredura (SPEC-0025), que simula o banco.
+export function worktreeRow(projectName, w) {
+  return {
+    project_name: projectName,
+    name: w.name,
+    path: w.path,
+    branch: w.branch || 'main',
+    type: w.type || 'worktree',
+    head: w.head || null,
+    comparison_head: w.comparison_head || null,
+    status_hash: w.status_hash || null,
+    ahead: w.ahead ?? null,
+    behind: w.behind ?? null,
+    last_commit_hash: w.lastCommit?.hash || null,
+    last_commit_message: w.lastCommit?.message || null,
+    last_commit_author: w.lastCommitAuthor || null,
+    last_commit_date: w.lastCommitDate || null,
+    uncommitted_count: w.uncommitted_count || 0,
+    last_modified: w.last_modified || new Date().toISOString(),
+    integration: w.integration || 'unknown',
+    days_since_activity: w.days_since_activity || null,
+    creator: w.creator || 'unknown',
+    specs_json: w.specs ? JSON.stringify(w.specs) : null,
+    changes_key: w.changes_key || null,
+    changed_files_json: w.changed_files ? JSON.stringify(w.changed_files) : null,
+    only_specs_json: w.only_specs ? JSON.stringify(w.only_specs) : null,
+    prunable: w.prunable ? 1 : 0,
+    locked: w.locked ? 1 : 0
+  };
+}
+
 export class AppDb {
   constructor(customPath = null) {
     this.dbPath = customPath || this.resolveDbPath();
@@ -205,6 +236,13 @@ export class AppDb {
         actions_content,
         worktrees_content,
         tokenize = 'unicode61'
+      );
+
+      -- SPEC-0025 (hora e falhas da ultima varredura); a SPEC-0022 reaproveita para as pastas do portfolio.
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       );
     `);
 
@@ -779,35 +817,7 @@ export class AppDb {
         @creator, @specs_json, @prunable, @locked, @changes_key, @changed_files_json, @only_specs_json
       )
     `);
-    for (const w of worktrees) {
-      stmt.run({
-        project_name: projectName,
-        name: w.name,
-        path: w.path,
-        branch: w.branch || 'main',
-        type: w.type || 'worktree',
-        head: w.head || null,
-        comparison_head: w.comparison_head || null,
-        status_hash: w.status_hash || null,
-        ahead: w.ahead ?? null,
-        behind: w.behind ?? null,
-        last_commit_hash: w.lastCommit?.hash || null,
-        last_commit_message: w.lastCommit?.message || null,
-        last_commit_author: w.lastCommitAuthor || null,
-        last_commit_date: w.lastCommitDate || null,
-        uncommitted_count: w.uncommitted_count || 0,
-        last_modified: w.last_modified || new Date().toISOString(),
-        integration: w.integration || 'unknown',
-        days_since_activity: w.days_since_activity || null,
-        creator: w.creator || 'unknown',
-        specs_json: w.specs ? JSON.stringify(w.specs) : null,
-        changes_key: w.changes_key || null,
-        changed_files_json: w.changed_files ? JSON.stringify(w.changed_files) : null,
-        only_specs_json: w.only_specs ? JSON.stringify(w.only_specs) : null,
-        prunable: w.prunable ? 1 : 0,
-        locked: w.locked ? 1 : 0
-      });
-    }
+    for (const w of worktrees) stmt.run(worktreeRow(projectName, w));
   }
 
   updateWorktreeDetails(projectName, worktree, details) {
@@ -874,8 +884,7 @@ export class AppDb {
     const insIssue = this.db.prepare('INSERT INTO production_issues (project_name, code, severity, entity_id, file, line, message) VALUES (?, ?, ?, ?, ?, ?, ?)');
     const putIssues = () => { for (const i of prod.issues || []) insIssue.run(projectName, i.code, i.severity, i.entity_id ?? null, i.file ?? null, i.line ?? null, i.message ?? null); };
 
-    this.db.exec('BEGIN');
-    try {
+    this._inTransaction(() => {
       if (prod.status === 'absent') {
         wipe();
       } else if (prod.status === 'rejected') {
@@ -919,11 +928,7 @@ export class AppDb {
         }
         putIssues();
       }
-      this.db.exec('COMMIT');
-    } catch (e) {
-      try { this.db.exec('ROLLBACK'); } catch (e2) { /* sem transacao ativa */ }
-      throw e;
-    }
+    });
     return { status: prod.status, issue_counts: counts };
   }
 
@@ -1263,6 +1268,33 @@ export class AppDb {
     return this.prepareCached('SELECT * FROM monitored_paths').all();
   }
 
+  getSetting(key) {
+    const row = this.prepareCached('SELECT value FROM app_settings WHERE key = ?').get(key);
+    if (!row) return null;
+    try { return JSON.parse(row.value); } catch { return null; }
+  }
+
+  setSetting(key, value, updatedAt = new Date().toISOString()) {
+    this.prepareCached(`INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`)
+      .run(key, JSON.stringify(value), updatedAt);
+  }
+
+  // SPEC-0025: tudo que a varredura le do banco, em dados simples, para ela rodar sem abrir o banco.
+  getScanSnapshot() {
+    const names = this.prepareCached('SELECT name FROM projects').all().map(r => r.name);
+    const dismissed = {};
+    for (const r of this.prepareCached("SELECT project_name, fingerprint FROM action_marks WHERE mark = 'dismissed'").all()) {
+      (dismissed[r.project_name] ||= []).push(r.fingerprint);
+    }
+    return structuredClone({
+      monitoredPaths: this.getMonitoredPaths(),
+      worktreeCache: Object.fromEntries(names.map(n => [n, this.getWorktreeCache(n)])),
+      knownSpecs: Object.fromEntries(names.map(n => [n, this.getKnownSpecs(n)])),
+      dismissed
+    });
+  }
+
   addMonitoredPath(pathStr, label = '') {
     this.prepareCached(`
       INSERT OR IGNORE INTO monitored_paths (path, label, created_at)
@@ -1503,14 +1535,16 @@ export class AppDb {
 
   // === SPEC-0021 T3: Persistir provas, cache, marcas do usuario, log e preferencias ===
 
+  // Aninhavel (SPEC-0025): dentro de outra transacao vira SAVEPOINT.
   _inTransaction(fn) {
-    this.db.exec('BEGIN IMMEDIATE');
+    const nested = this.db.isTransaction;
+    this.db.exec(nested ? 'SAVEPOINT nested' : 'BEGIN IMMEDIATE');
     try {
       const res = fn();
-      this.db.exec('COMMIT');
+      this.db.exec(nested ? 'RELEASE nested' : 'COMMIT');
       return res;
     } catch (e) {
-      try { this.db.exec('ROLLBACK'); } catch {}
+      try { this.db.exec(nested ? 'ROLLBACK TO nested; RELEASE nested' : 'ROLLBACK'); } catch {}
       throw e;
     }
   }

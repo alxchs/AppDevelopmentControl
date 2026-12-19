@@ -12,6 +12,7 @@ import { initInboxPage, setInboxActions, onInboxChange, inboxHref, sortOpen } fr
 import { initLinksPage } from './js/links.js';
 import { initLinksWizard } from './js/links-wizard.js';
 import { startSyncFeedback, syncErrorMessage } from './js/sync-button.js';
+import { createScanWatch } from './js/scan-watch.js';
 import { initWorktrees, parallelsOf, summaryText, folderTerms } from './js/worktrees.js';
 
 let allProjects = [];
@@ -24,6 +25,20 @@ let showAllWaiting = false;
 let selectedProject = null;
 let drawerReturnFocus = null;
 let linksPage = null;
+let firstSyncPending = false; // SPEC-0025 (AC-7): ainda sem dados, com a primeira varredura por terminar
+
+const ALERT_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
+
+const scanWatch = createScanWatch({
+  getStatus: () => api.getStatus(),
+  reload: () => loadAllData(),
+  render: renderScanView,
+  projectCount: () => allProjects.length,
+  notify: status => showToast(
+    status.lastScanError ? `A sincronização falhou: ${status.lastScanError}` : `Sincronização concluída: ${status.lastScanCount} projetos.`,
+    status.lastScanError ? 'warning' : 'success'
+  )
+});
 
 const UX_GROUPS = [
   { key: 'blocked', label: 'Bloqueados' },
@@ -306,7 +321,6 @@ async function loadAllData() {
 
     if (lanRes) renderLanInfo(lanRes);
     renderVersions(statusRes);
-    if (statusRes) renderScanStatus(statusRes);
     allProjects = projectsRes || [];
     linksPage?.setProjects(allProjects);
     allAlexandreActions = actionsRes || [];
@@ -315,6 +329,7 @@ async function loadAllData() {
       kpiData = kpisRes;
     }
 
+    scanWatch.loaded(statusRes);
     renderHero(kpiData);
     renderWaiting();
     renderNumbers(kpiData);
@@ -344,24 +359,24 @@ function renderVersions(status) {
     : `Backend v${be} e Frontend v${fe} sincronizados`;
 }
 
-function renderScanStatus(status) {
+function renderScanView(view) {
   const pill = document.getElementById('scan-status-pill');
-  if (!pill) return;
-  if (status.isScanning) {
-    pill.textContent = 'Sincronizando...';
-    pill.className = 'ux-meta-warn';
-    return;
+  if (pill) {
+    pill.textContent = view.text;
+    pill.className = view.tone === 'warn' ? 'ux-meta-warn' : view.tone === 'error' ? 'ux-meta-alert' : '';
+    if (view.tone === 'error') pill.insertAdjacentHTML('afterbegin', ALERT_ICON);
   }
-  if (!status.lastScanAt) {
-    pill.textContent = 'Cache local';
-    pill.className = '';
-    return;
+  const notice = document.getElementById('scan-notice');
+  if (notice) {
+    const html = view.alerts.map(a => `<p>${ALERT_ICON}<span>${escapeHtml(a)}</span></p>`).join('');
+    if (notice.innerHTML !== html) notice.innerHTML = html;
+    notice.hidden = !view.alerts.length;
   }
-  const dt = new Date(status.lastScanAt);
-  const hora = Number.isNaN(dt.getTime()) ? '' : dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  const dur = status.lastScanDurationMs ? ` (${(status.lastScanDurationMs / 1000).toFixed(1)}s)` : '';
-  pill.textContent = hora ? `Atualizado às ${hora}${dur}` : `Atualizado${dur}`;
-  pill.className = '';
+  if (view.firstSync !== firstSyncPending) {
+    firstSyncPending = view.firstSync;
+    renderHero(kpiData);
+    applyFilterAndRender();
+  }
 }
 
 function renderLanInfo(lan) {
@@ -393,6 +408,12 @@ function renderHero(kpis) {
   const titleEl = document.getElementById('ux-hero-title');
   const subEl = document.getElementById('ux-hero-sub');
   if (!titleEl || !subEl) return;
+
+  if (firstSyncPending) {
+    titleEl.textContent = 'Primeira sincronização em andamento.';
+    subEl.textContent = 'Os projetos aparecem quando ela terminar; não é preciso recarregar a página.';
+    return;
+  }
 
   const openList = allAlexandreActions.filter(a => a.mark !== 'dismissed');
   const byProject = new Set(openList.map(a => a.project_name));
@@ -724,7 +745,8 @@ function renderProjectsList(projects) {
   }).join('');
 
   const head = '<div class="ux-row ux-head" aria-hidden="true"><div>Projeto</div><div>O que é e o que vem a seguir</div><div>Commits em 30 dias</div><div>Specs entregues</div><div class="ux-r-flag">Atenção</div></div>';
-  container.innerHTML = html ? head + html : '<p class="ux-muted" style="padding:32px 0">Nenhum projeto corresponde à busca. Limpe o campo para ver todos.</p>';
+  const empty = firstSyncPending ? 'Primeira sincronização em andamento.' : 'Nenhum projeto corresponde à busca. Limpe o campo para ver todos.';
+  container.innerHTML = html ? head + html : `<p class="ux-muted" style="padding:32px 0">${empty}</p>`;
 }
 
 function renderProjectsTable(projects) {
@@ -733,7 +755,7 @@ function renderProjectsTable(projects) {
     tbody.innerHTML = `
       <tr>
         <td colspan="8" class="py-12 text-center text-slate-500">
-          Nenhum projeto encontrado para os filtros selecionados.
+          ${firstSyncPending ? 'Primeira sincronização em andamento.' : 'Nenhum projeto encontrado para os filtros selecionados.'}
         </td>
       </tr>
     `;
@@ -1109,19 +1131,24 @@ async function handleSavePurpose() {
 
 // Sincronizar (Scan real em /api/scan)
 async function handleRescan() {
-  const sync = startSyncFeedback({
-    button: document.getElementById('btn-rescan'),
-    pill: document.getElementById('scan-status-pill')
-  });
+  const sync = startSyncFeedback({ button: document.getElementById('btn-rescan') });
+  scanWatch.expectScan();
   try {
     const result = await api.scanAll();
     sync.stop();
+    if (result.alreadyRunning) {
+      showToast('Já há uma sincronização em andamento; aviso quando ela terminar.', 'info');
+      scanWatch.waitForEnd();
+      await scanWatch.poll();
+      return;
+    }
     const secs = result.durationMs ? ` em ${(result.durationMs / 1000).toFixed(1)}s` : '';
     showToast(`Sincronização concluída: ${result.count} projetos${secs}.`, 'success');
     await loadAllData();
   } catch (e) {
     sync.stop();
     showToast(syncErrorMessage(e), 'warning', 8000);
+    await scanWatch.poll();
   }
 }
 

@@ -5,6 +5,8 @@
 Status: APROVADO (Claude, 18/12/2026; spec aprovada pelo Alexandre na mesma data).
 Branch: `codex/spec-0022-configurable-base-dir` (a AGY está inativa). Fonte da verdade do comportamento: [spec.md](spec.md).
 
+> 19/12/2026: a SPEC-0025 (antes desta na fila) cria a tabela `app_settings` e tira a varredura da linha principal; reaproveitar a tabela e disparar a varredura pelo executor dela.
+
 > 18/12/2026: a SPEC-0024 reescreve partes de `src/scanner.js` e `src/db.js` (pasta paralela passa a ser ligada pelo vínculo do git; o nome só liga pasta sobrando). A tabela da seção 1 é anterior a isso: reler o código antes de cada tarefa.
 
 ## 1. Arquitetura lida no código (CONFIRMED em 08/12/2026)

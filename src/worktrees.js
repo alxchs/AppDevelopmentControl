@@ -1,31 +1,8 @@
-import { spawnSync, execFile } from 'child_process';
-import { promisify } from 'util';
 import { createHash } from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { GitBudget, gitSync, gitAsync as runGitAsync } from './git-run.js';
 
-const GIT_ENV = {
-  ...process.env,
-  GIT_CONFIG_GLOBAL: 'NUL',
-  GIT_CONFIG_SYSTEM: 'NUL',
-  GIT_OPTIONAL_LOCKS: '0'
-};
-const execFileAsync = promisify(execFile);
-
-function safeGit(args, cwd) {
-  try {
-    const res = spawnSync('git', args, {
-      cwd,
-      encoding: 'utf8',
-      env: GIT_ENV,
-      maxBuffer: 10 * 1024 * 1024,
-      stdio: ['ignore', 'pipe', 'ignore']
-    });
-    return res.status === 0 ? (res.stdout || '').trim() : '';
-  } catch (e) {
-    return '';
-  }
-}
 
 export const worktreePathKey = value => path.resolve(value.replaceAll('/', path.sep)).toLowerCase();
 
@@ -96,7 +73,8 @@ const dirtyPaths = statusOut => statusOut.split('\n').filter(l => l.trim())
  * T1 reads repository membership, branch and working-tree state.
  * Commit comparison and spec enrichment are deferred to T2/T3.
  */
-export function getWorktreesForRepo(repoPath, previous = []) {
+export function getWorktreesForRepo(repoPath, previous = [], budget = new GitBudget()) {
+  const safeGit = (args, cwd) => gitSync(args, cwd, budget) || '';
   const output = safeGit(['worktree', 'list', '--porcelain'], repoPath);
   if (!output) return [];
 
@@ -165,42 +143,33 @@ export function getWorktreesForRepo(repoPath, previous = []) {
 }
 
 // null = o git falhou (nunca confundir com "saida vazia", que seria lido como "sem diferenca").
-async function gitAsync(args, cwd) {
-  try {
-    const result = await execFileAsync('git', ['-c', 'core.quotepath=false', ...args], {
-      cwd, env: GIT_ENV, maxBuffer: 10 * 1024 * 1024, windowsHide: true
-    });
-    return (typeof result === 'string' ? result : result.stdout).trim();
-  } catch {
-    return null;
-  }
-}
+const gitAsync = (args, cwd, budget) => runGitAsync(['-c', 'core.quotepath=false', ...args], cwd, budget);
 
 const lines = text => String(text || '').split('\n').map(l => l.trim()).filter(Boolean);
 
 // "Conteudo ja na principal": todo arquivo que a branch mudou esta igual na principal (cobre squash).
 // Nao usa merge-tree --write-tree, que escreveria objetos no repositorio monitorado. Na duvida, 'unknown'.
-async function checkContent(worktree, mainHead) {
-  const base = await gitAsync(['merge-base', mainHead, worktree.head], worktree.path);
+async function checkContent(worktree, mainHead, budget) {
+  const base = await gitAsync(['merge-base', mainHead, worktree.head], worktree.path, budget);
   if (!base) return 'unknown';
-  const changed = await gitAsync(['diff', '--name-only', '--no-renames', base, worktree.head], worktree.path);
-  const differing = await gitAsync(['diff', '--name-only', '--no-renames', mainHead, worktree.head], worktree.path);
+  const changed = await gitAsync(['diff', '--name-only', '--no-renames', base, worktree.head], worktree.path, budget);
+  const differing = await gitAsync(['diff', '--name-only', '--no-renames', mainHead, worktree.head], worktree.path, budget);
   if (changed === null || differing === null) return 'unknown';
   const differ = new Set(lines(differing));
   return lines(changed).every(file => !differ.has(file)) ? 'integrated' : 'ahead';
 }
 
 /** One folder at a time, after scanAll has returned. No monitored file is written. */
-export async function getWorktreeDetails(worktree, mainHead) {
+export async function getWorktreeDetails(worktree, mainHead, budget = new GitBudget()) {
   if (!worktree.head || !mainHead || !fs.existsSync(worktree.path)) return null;
-  const countsText = await gitAsync(['rev-list', '--left-right', '--count', `${mainHead}...${worktree.head}`], worktree.path);
+  const countsText = await gitAsync(['rev-list', '--left-right', '--count', `${mainHead}...${worktree.head}`], worktree.path, budget);
   const counts = String(countsText || '').split(/\s+/).map(Number);
-  const fields = String(await gitAsync(['log', '-1', '--format=%H%x1f%s%x1f%an%x1f%aI', worktree.head], worktree.path) || '').split('\x1f');
+  const fields = String(await gitAsync(['log', '-1', '--format=%H%x1f%s%x1f%an%x1f%aI', worktree.head], worktree.path, budget) || '').split('\x1f');
   if (counts.length !== 2 || !counts.every(Number.isFinite) || fields.length !== 4) return null;
   const [behind, ahead] = counts;
   return {
     ahead, behind,
-    integration: ahead === 0 ? 'integrated' : await checkContent(worktree, mainHead),
+    integration: ahead === 0 ? 'integrated' : await checkContent(worktree, mainHead, budget),
     comparison_head: mainHead,
     last_commit_hash: fields[0], last_commit_message: fields[1],
     last_commit_author: fields[2], last_commit_date: fields[3]
@@ -208,18 +177,18 @@ export async function getWorktreeDetails(worktree, mainHead) {
 }
 
 // Principal remota primeiro; sem ela, a local (borda da spec).
-export async function getMainHead(repoPath) {
+export async function getMainHead(repoPath, budget = new GitBudget()) {
   for (const branch of ['origin/main', 'origin/master', 'main', 'master']) {
-    const head = await gitAsync(['rev-parse', '--verify', '--quiet', branch], repoPath);
+    const head = await gitAsync(['rev-parse', '--verify', '--quiet', branch], repoPath, budget);
     if (head) return head;
   }
   return null;
 }
 
 // Arquivos e assuntos proprios da branch (para ligar com a spec). null = o git falhou.
-export async function getBranchWork(folder, mainHead, head = 'HEAD') {
-  const files = await gitAsync(['diff', '--name-only', '--no-renames', `${mainHead}...${head}`], folder);
-  const subjects = await gitAsync(['log', '--format=%s', `${mainHead}..${head}`], folder);
+export async function getBranchWork(folder, mainHead, head = 'HEAD', budget = new GitBudget()) {
+  const files = await gitAsync(['diff', '--name-only', '--no-renames', `${mainHead}...${head}`], folder, budget);
+  const subjects = await gitAsync(['log', '--format=%s', `${mainHead}..${head}`], folder, budget);
   return files === null || subjects === null ? null : { changedFiles: lines(files), subjects: lines(subjects) };
 }
 

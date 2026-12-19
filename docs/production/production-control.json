@@ -8,30 +8,30 @@
     "status": "active",
     "migration_status": "migrated",
     "baseline_at": "2026-11-13T10:00:00-03:00",
-    "last_updated_at": "2026-12-19T10:10:00-03:00",
+    "last_updated_at": "2026-12-19T11:31:06-03:00",
     "last_updated_by": "Claude"
   },
   "summary": {
     "spec_count": 25,
     "task_count": null,
     "status_counts": {
-      "completed": 18,
+      "completed": 19,
       "in_validation": 4,
-      "not_started": 3
+      "not_started": 2
     },
     "total_points": 131,
-    "completed_points_equivalent": 89,
-    "remaining_points": 42,
+    "completed_points_equivalent": 94,
+    "remaining_points": 37,
     "original_estimate_hours": 42,
     "current_estimate_hours": 42,
     "actual_hours": null,
     "remaining_estimate_hours": 0,
     "hours_note": "horas existem para SPEC-0007 (24), SPEC-0008 (10) e SPEC-0009 (8); specs legadas 0001 a 0006 com horas desconhecidas",
-    "development_percent": 86,
-    "test_validation_percent": 85,
-    "integration_percent": 86,
-    "documentation_percent": 91,
-    "overall_percent": 87,
+    "development_percent": 90,
+    "test_validation_percent": 89,
+    "integration_percent": 90,
+    "documentation_percent": 94,
+    "overall_percent": 91,
     "percent_rule": "ponderado por pontos sobre as 25 SPECs; overall = media simples das 4 dimensoes",
     "data_confidence": "high"
   },
@@ -1502,8 +1502,8 @@
       "legacy_ids": [],
       "title": "Painel responde durante a varredura",
       "type": "feature",
-      "state": "not_started",
-      "category": "fila",
+      "state": "completed",
+      "category": "finalizadas",
       "priority": "high",
       "owner": "Claude",
       "points": 5,
@@ -1518,18 +1518,38 @@
         "note": "horas nao estimadas"
       },
       "progress": {
-        "development": 0,
-        "test_validation": 0,
-        "integration": 0,
-        "documentation": 30,
+        "development": 100,
+        "test_validation": 100,
+        "integration": 100,
+        "documentation": 100,
         "overall_rule": "media simples das 4 dimensoes"
       },
-      "progress_note": "spec.md aprovada pelo Alexandre em 18/12/2026. plan.md e tasks.md a escrever depois que a SPEC-0024 entrar na main, porque ela muda o codigo que o plano precisa descrever.",
+      "progress_note": "T1 a T7 concluidas e integradas na main pelo /ship- do Alexandre em 19/12/2026. Nao medido: acesso de outro computador da rede e tempos durante a busca de ligacoes.",
       "evidence": [
         {
           "kind": "doc",
           "ref": "docs/specs/025-responsive-scan/spec.md",
           "note": "pedido do Alexandre em 18/12/2026"
+        },
+        {
+          "kind": "test",
+          "ref": "npm test",
+          "note": "exit 0, inclui as quatro suites test_spec25_*"
+        },
+        {
+          "kind": "doc",
+          "ref": "docs/specs/025-responsive-scan/performance.md",
+          "note": "duas series de tres pares antes/depois"
+        },
+        {
+          "kind": "doc",
+          "ref": "docs/specs/025-responsive-scan/evidencia/ac10-ac11.txt",
+          "note": "reiniciar e publicar, ponta a ponta"
+        },
+        {
+          "kind": "doc",
+          "ref": "docs/specs/025-responsive-scan/evidencia/fr007-janela.txt",
+          "note": "nenhuma janela durante a varredura"
         }
       ],
       "blockers": [],
@@ -1540,7 +1560,9 @@
         "SPEC-0024"
       ],
       "source_files": [
-        "docs/specs/025-responsive-scan/spec.md"
+        "docs/specs/025-responsive-scan/spec.md",
+        "docs/specs/025-responsive-scan/plan.md",
+        "docs/specs/025-responsive-scan/tasks.md"
       ],
       "migration_status": "native_v2"
     }
@@ -1624,7 +1646,7 @@
     },
     {
       "severity": "warning",
-      "text": "Painel nao responde durante a varredura (83 s medidos em 18/12/2026, a cada 10 min); spec aprovada (SPEC-0025), espera a SPEC-0024."
+      "text": "Painel nao responde durante a varredura (83 s medidos em 18/12/2026, a cada 10 min); SPEC-0025 com plano e tarefas aprovados, pronta para executar."
     }
   ],
   "decisions_required": [],
@@ -1638,4 +1660,3 @@
   "events_file": "docs/production/production-events.jsonl",
   "last_updated_note": "2026-12-09: SPEC-0021 T12 concluida pela AGY na branch agy/spec-0021-impl (in_validation, handoff e DISCOVERY registrados)"
 }
-

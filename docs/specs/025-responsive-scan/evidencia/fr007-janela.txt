@@ -1,0 +1,6 @@
+passo 1: console anexado=True janela visivel=False
+Servidor iniciado em segundo plano (PID 3164): http://localhost:3399 | logs em C:\Users\alxch\AppData\Local\Temp\claude\appdevcontrol-server-3399
+painel de teste PID 3164
+painel: console anexado=True janela visivel=False
+varredura: projetos=36 em 63918 ms
+amostras de janelas: 1841 | janelas de console novas e visiveis: 0 

@@ -1,21 +1,14 @@
 import fs from 'fs';
 import path from 'path';
-import { spawnSync } from 'child_process';
 import { pendingDecisionAt, actionFingerprint } from './actions.js';
 import { countCommitDays } from './timeline.js';
 import { computeHealthStatus, computeSddMaturityScore } from './evaluator.js';
 import { readProductionControl, mapToLegacy, computeProductionMetrics } from './production.js';
 import { getWorktreesForRepo, getWorktreeDetails, getMainHead, getBranchWork, readHeadBranch, worktreePathKey, getDaysSinceLastActivity } from './worktrees.js';
 import { buildCatalog, linkSpecs, readBranchContext } from './spec-links.js';
+import { GitBudget, gitSync } from './git-run.js';
 
 const SPECS_MASTER_CANDIDATES = ['docs/specs/SPECS.md', 'SPECS.md', 'docs/SPECS.md'];
-
-const GIT_ENV = {
-  ...process.env,
-  GIT_CONFIG_GLOBAL: 'NUL',
-  GIT_CONFIG_SYSTEM: 'NUL',
-  GIT_OPTIONAL_LOCKS: '0'
-};
 
 function gitCommonDirForPath(projectPath) {
   const dotGit = path.join(projectPath, '.git');
@@ -32,26 +25,68 @@ function gitCommonDirForPath(projectPath) {
   }
 }
 
+function pipelineStage(p) {
+  if (p.alexandre_pending_count > 0) {
+    return 'validation'; // 3. Aguardando validação / deliberação do Alexandre
+  }
+  if ((p.done_specs > 0 || (p.total_specs > 0 && p.pending_specs === 0)) && p.pending_specs === 0) {
+    return 'stable'; // 4. Pronto / Publicado / Estável
+  }
+  if (
+    (p.changes_7d > 0) ||
+    (p.days_since_last_change !== undefined && p.days_since_last_change <= 7 && (p.pending_specs > 0 || p.changes_30d > 0)) ||
+    (p.current_phase && /WIP|Execução|Andamento|Fase|Spec|F0/i.test(p.current_phase))
+  ) {
+    if (p.total_specs === 0 && !p.last_tag && (p.changes_total || 0) < 15) {
+      return 'planning';
+    }
+    return 'active'; // 2. Em desenvolvimento ativo
+  }
+  if (p.days_since_last_change !== undefined && p.days_since_last_change > 30) {
+    return 'idle'; // 5. Em espera / Hibernando
+  }
+  if ((p.total_specs > 0 && (p.done_specs || 0) === 0) || (p.total_specs === 0 && !p.last_tag)) {
+    return 'planning'; // 1. Planejamento / Rascunho / Sem release
+  }
+  return 'idle'; // Em espera / Hibernando
+}
+
+// Pendencias abertas e o que depende delas (saude, maturidade, estagio). A aplicacao da varredura (SPEC-0025)
+// refaz com as marcacoes atuais: o que o usuario marcou durante a leitura nao se perde.
+export function finalizeRecord(record, openActions) {
+  record.alexandre_pending_count = openActions;
+  const health = computeHealthStatus(record);
+  record.health_status = health.status;
+  record.health_reason = health.reason;
+  record.sdd_score = computeSddMaturityScore(record).score;
+  record.pipeline_stage = pipelineStage(record);
+  return record;
+}
+
 export class ProjectScanner {
   constructor(db, baseDir = 'c:\\desenv\\utils', opts = {}) {
     this.db = db;
     this.baseDir = baseDir;
     this.nowIso = opts.now || (() => new Date().toISOString()); // relogio injetavel (testes deterministicos)
+    this.fixedNow = opts.now; // a varredura em outra linha de execucao (SPEC-0025) recebe o valor, nao a funcao
+    // SPEC-0025 (FR-005): limite de git por projeto e comando injetavel (testes).
+    this.gitTimeoutMs = opts.gitTimeoutMs;
+    this.gitCommand = opts.gitCommand;
+    this.budgets = new Map(); // nome -> GitBudget da varredura atual
+    this.failures = []; // [{ name, reason }] da varredura atual
+  }
+
+  newBudget() {
+    return new GitBudget(this.gitTimeoutMs, this.gitCommand);
+  }
+
+  failed(name, reason) {
+    console.error(`Erro ao escanear projeto ${name}: ${reason}`);
+    if (!this.failures.some(f => f.name === name)) this.failures.push({ name, reason });
   }
 
   safeGit(args, cwd) {
-    try {
-      const res = spawnSync('git', args, {
-        cwd,
-        encoding: 'utf8',
-        env: GIT_ENV,
-        maxBuffer: 10 * 1024 * 1024,
-        stdio: ['ignore', 'pipe', 'ignore']
-      });
-      return res.status === 0 ? (res.stdout || '').trim() : '';
-    } catch (e) {
-      return '';
-    }
+    return gitSync(args, cwd, this.budget || this.newBudget()) || '';
   }
 
   scanSingleProject(projectPath, label, isCustom = false) {
@@ -65,6 +100,8 @@ export class ProjectScanner {
   }
 
   scanAll() {
+    this.budgets = new Map();
+    this.failures = [];
     const mainProjects = new Map(); // name -> { name, path, worktrees: [] }
     const candidateWorktrees = []; // worktrees que ainda precisam de pai
 
@@ -182,7 +219,11 @@ export class ProjectScanner {
         await new Promise(resolve => setImmediate(resolve)); // devolve a vez ao servidor entre projetos
         if (!this.db.db) return;
         if (!project.has_git) continue;
-        await this.enrichProject(project);
+        try {
+          await this.enrichProject(project);
+        } catch (err) {
+          this.failed(project.name, err.message); // um projeto nao derruba o detalhamento dos outros
+        }
       }
     });
     return this.enrichmentQueue;
@@ -193,26 +234,29 @@ export class ProjectScanner {
     const branch = readHeadBranch(project.path);
     const onMain = !branch || /^(main|master)$/.test(branch);
     const parallels = project.worktrees.filter(w => w.type === 'worktree' && w.head);
-    const mainHead = parallels.length || !onMain ? await getMainHead(project.path) : null;
+    const budget = this.budgets.get(project.name) || this.newBudget();
+    if (budget.expired) return;
+    const mainHead = parallels.length || !onMain ? await getMainHead(project.path, budget) : null;
     if (!this.db.db) return;
     const known = this.db.getKnownSpecs(project.name);
 
-    const work = !onMain && mainHead ? await getBranchWork(project.path, mainHead) : null;
+    const work = !onMain && mainHead ? await getBranchWork(project.path, mainHead, 'HEAD', budget) : null;
     if (!this.db.db) return;
-    this.db.setMainFolder(project.name, branch, linkSpecs({
+    const mainSpecs = linkSpecs({
       catalog: buildCatalog(project.path, known),
       branch: branch || '',
       ...(work || {}),
       context: readBranchContext(project.path, branch)
-    }));
+    });
 
+    const updates = [];
     for (const worktree of parallels) {
-      if (!mainHead) return;
+      if (!mainHead) break;
       if (worktree.comparison_head === mainHead && worktree.ahead !== null && worktree.last_commit_hash && worktree.specs_json !== null) continue;
-      const details = await getWorktreeDetails(worktree, mainHead);
+      const details = await getWorktreeDetails(worktree, mainHead, budget);
       if (!this.db.db) return;
       if (!details) continue;
-      const own = details.ahead > 0 ? await getBranchWork(worktree.path, mainHead, worktree.head) : null;
+      const own = details.ahead > 0 ? await getBranchWork(worktree.path, mainHead, worktree.head, budget) : null;
       if (!this.db.db) return;
       const specs = linkSpecs({
         catalog: buildCatalog(worktree.path, known),
@@ -220,13 +264,21 @@ export class ProjectScanner {
         ...(own || {}),
         context: readBranchContext(worktree.path, worktree.branch)
       });
-      this.db.updateWorktreeDetails(project.name, worktree, { ...details, specs });
+      updates.push([worktree, { ...details, specs }]);
     }
+
+    // Tudo do projeto entra junto; se o git estourou no meio, nada entra.
+    if (budget.expired) return this.failed(project.name, budget.reason);
+    this.db.setMainFolder(project.name, branch, mainSpecs);
+    for (const [worktree, details] of updates) this.db.updateWorktreeDetails(project.name, worktree, details);
   }
 
   scanCanonicalProject(projectDef) {
     try {
       const { name, path: projectPath, worktrees = [], isCustom = false } = projectDef;
+      const budget = this.newBudget();
+      this.budgets.set(name, budget);
+      this.budget = budget;
       const gitPath = path.join(projectPath, '.git');
       const hasGit = fs.existsSync(gitPath);
 
@@ -236,7 +288,7 @@ export class ProjectScanner {
       const hasWorktrees = worktrees.length > 0 || (hasGit && fs.existsSync(path.join(gitPath, 'worktrees')));
 
       if (hasGit && hasWorktrees) {
-        const wtList = getWorktreesForRepo(projectPath, this.db.getWorktreeCache(name));
+        const wtList = getWorktreesForRepo(projectPath, this.db.getWorktreeCache(name), budget);
         // O primeiro worktree é o principal; os demais são as pastas de trabalho
         const otherWorktrees = wtList.filter(w => w.type !== 'main');
 
@@ -490,14 +542,7 @@ export class ProjectScanner {
       };
 
       // Avaliação de Saúde e Maturidade SDD
-      const health = computeHealthStatus(projectRecord);
-      const maturity = computeSddMaturityScore(projectRecord);
-      const pipelineStage = this.computePipelineStage(projectRecord);
-
-      projectRecord.health_status = health.status;
-      projectRecord.health_reason = health.reason;
-      projectRecord.sdd_score = maturity.score;
-      projectRecord.pipeline_stage = pipelineStage;
+      finalizeRecord(projectRecord, openActionsCount);
 
       // SPEC-0020: verifica se production-control.json tem alteracao nao commitada apenas quando declara ligacoes.
       if (accepted && Array.isArray(production.prod.control?.external_dependencies) && production.prod.control.external_dependencies.length > 0 && hasGit && !production.sourceWorktree) {
@@ -505,6 +550,12 @@ export class ProjectScanner {
         production.prod.links_dirty = Boolean(dirtyOut && dirtyOut.trim().length > 0);
       } else {
         production.prod.links_dirty = false;
+      }
+
+      // Leitura incompleta nunca vira dado: o projeto mantem o que ja tinha.
+      if (budget.expired) {
+        this.failed(name, budget.reason);
+        return null;
       }
 
       // Persistir no SQLite
@@ -524,8 +575,10 @@ export class ProjectScanner {
         specs
       };
     } catch (err) {
-      console.error(`Erro ao escanear projeto ${projectDef.name}:`, err.message);
+      this.failed(projectDef.name, err.message);
       return null;
+    } finally {
+      this.budget = null;
     }
   }
 
@@ -617,29 +670,7 @@ export class ProjectScanner {
   }
 
   computePipelineStage(p) {
-    if (p.alexandre_pending_count > 0) {
-      return 'validation'; // 3. Aguardando validação / deliberação do Alexandre
-    }
-    if ((p.done_specs > 0 || (p.total_specs > 0 && p.pending_specs === 0)) && p.pending_specs === 0) {
-      return 'stable'; // 4. Pronto / Publicado / Estável
-    }
-    if (
-      (p.changes_7d > 0) ||
-      (p.days_since_last_change !== undefined && p.days_since_last_change <= 7 && (p.pending_specs > 0 || p.changes_30d > 0)) ||
-      (p.current_phase && /WIP|Execução|Andamento|Fase|Spec|F0/i.test(p.current_phase))
-    ) {
-      if (p.total_specs === 0 && !p.last_tag && (p.changes_total || 0) < 15) {
-        return 'planning';
-      }
-      return 'active'; // 2. Em desenvolvimento ativo
-    }
-    if (p.days_since_last_change !== undefined && p.days_since_last_change > 30) {
-      return 'idle'; // 5. Em espera / Hibernando
-    }
-    if ((p.total_specs > 0 && (p.done_specs || 0) === 0) || (p.total_specs === 0 && !p.last_tag)) {
-      return 'planning'; // 1. Planejamento / Rascunho / Sem release
-    }
-    return 'idle'; // Em espera / Hibernando
+    return pipelineStage(p);
   }
 
   extractCommands(projectPath) {

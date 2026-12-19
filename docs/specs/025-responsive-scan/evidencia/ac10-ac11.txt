@@ -1,0 +1,13 @@
+AC-11 publish exit 0 em 5165 ms
+1/3 Validando trava de versao e commit limpo...
+OK: trava de versao aprovada (BE v1.9.0 · FE v1.12.0, base main).
+2/3 Reiniciando servidor local em segundo plano...
+Servidor iniciado em segundo plano (PID 33136): http://localhost:3399 | logs em %USERPROFILE%\AppData\Local\Temp\claude\appdevcontrol-server-3399
+3/3 Verificando /api/status...
+Publicado com sucesso: BE v1.9.0 | lastScanAt=
+AC-11 situacao logo apos publicar: isScanning true lastScanAt null projetos 0
+primeira varredura: 36 projetos em 51046 ms; falhas []
+AC-10 no meio da varredura: true | processos filhos vistos: 17 conhost.exe,git.exe
+AC-10 processos da arvore antiga ainda vivos: 0 [] | orfaos do painel antigo: 0 []
+AC-10 painel de volta: lastScanAt igual true | dados iguais true
+copia apagada; porta 3399 livre

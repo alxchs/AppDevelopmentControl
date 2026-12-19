@@ -194,6 +194,12 @@
 .ux-brand-name { font-family: var(--ux-display); font-weight: 600; font-size: 17px; letter-spacing: .01em; color: var(--ux-text); }
 .ux-top-meta { color: var(--ux-muted); font-size: 13px; flex: 1; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
 .ux-meta-warn { color: var(--ux-attention); }
+/* SPEC-0025: falha da varredura em violeta, com icone de alerta */
+.ux-meta-alert { color: var(--ux-danger); display: inline-flex; align-items: center; gap: 6px; }
+.ux-scan-notice { max-width: 1176px; width: calc(100% - 32px); margin: 12px auto 0; padding: 8px 14px; border: 1px solid var(--ux-danger); border-radius: 10px; background: rgb(var(--ux-danger-rgb) / .1); color: var(--ux-text); font-size: 13px; }
+.ux-scan-notice[hidden] { display: none; }
+.ux-scan-notice p { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0; overflow-wrap: anywhere; }
+.ux-scan-notice svg { flex: none; margin-top: 3px; color: var(--ux-danger); }
 .ux-top-actions { display: flex; gap: 8px; align-items: center; }
 .ux-btn { border: 1px solid var(--ux-line); background: transparent; color: var(--ux-text); padding: 7px 14px; border-radius: 8px; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .ux-btn.ux-ghost:hover { background: var(--ux-surface); }
@@ -363,6 +369,9 @@
 @media (max-width: 900px) {
   .ux-top-inner, .ux-page { padding-left: 18px; padding-right: 18px; }
   .ux-top-meta { display: none; }
+  /* SPEC-0025 (AC-3): no celular o cabecalho so mostra o meta quando ha varredura ou falha, e so ela. */
+  .ux-top-meta:has(#scan-status-pill.ux-meta-warn, #scan-status-pill.ux-meta-alert) { display: flex; flex-basis: 100%; order: 3; }
+  .ux-top-meta > :not(#scan-status-pill) { display: none; }
   .ux-top-actions .ux-ghost { display: none; }
   .ux-overview { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .ux-w-count { display: none; }
