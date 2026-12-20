@@ -84,6 +84,10 @@
 
   <div id="scan-notice" class="ux-scan-notice" role="status" hidden></div>
 
+  <!-- SPEC-0023: o Tailwind do navegador refaz a folha inteira ao ver um nome de classe novo; apresentados
+       aqui, a primeira etiqueta nao custa o dobro (medido: 87 ms contra 40). -->
+  <span class="ux-tag ux-tag-clear ux-fg ux-fg-options ux-opt zero" style="display:none" aria-hidden="true"></span>
+
   <!-- Main Container -->
   <main class="ux-page flex-1" id="ux-home">
 
@@ -131,6 +135,8 @@
         </div>
 
         <div class="ux-controls-right">
+          <button id="btn-filters" type="button" class="ux-btn ux-ghost" aria-expanded="false" aria-controls="filter-panel">Filtros</button>
+          <button id="btn-views" type="button" class="ux-btn ux-ghost" aria-expanded="false" aria-controls="views-panel">Visões</button>
           <div class="ux-view-switch" id="view-mode-toggle" role="group" aria-label="Modo de visualização">
             <button id="btn-view-list" type="button" class="ux-view-btn" aria-pressed="true">Lista</button>
             <button id="btn-view-pipeline" type="button" class="ux-view-btn" aria-pressed="false">Pipeline</button>
@@ -152,7 +158,28 @@
       </div>
 
       <div class="ux-filters" id="filter-chips" role="tablist" aria-label="Filtros por situação"></div>
-      <div class="ux-muted ux-small">Exibindo <span id="filtered-count">0</span> de <span id="total-count">0</span> projetos canônicos</div>
+      <div class="ux-tags" id="filter-tags" role="group" aria-label="Filtros em vigor" hidden></div>
+      <p class="ux-warnings" id="filter-warnings" role="status" hidden></p>
+      <div class="ux-filter-panel" id="filter-panel" role="region" aria-label="Filtros" hidden></div>
+      <div class="ux-views-panel" id="views-panel" role="region" aria-label="Visões salvas" hidden>
+        <form id="view-save" class="ux-view-form">
+          <input id="view-name" class="ux-view-input" type="text" maxlength="60" placeholder="Nome da visão" aria-label="Nome da visão" autocomplete="off">
+          <button type="submit" class="ux-btn ux-ghost">Salvar visão atual</button>
+          <button type="button" id="btn-view-replace" class="ux-btn ux-ghost" hidden>Substituir</button>
+        </form>
+        <p class="ux-warnings" id="view-message" role="status"></p>
+        <div id="view-list"></div>
+      </div>
+      <div class="ux-list-tools">
+        <div class="ux-muted ux-small">Exibindo <span id="filtered-count">0</span> de <span id="total-count">0</span> projetos canônicos</div>
+        <button id="btn-export-csv" type="button" class="ux-view-act">Exportar CSV</button>
+        <button id="btn-export-json" type="button" class="ux-view-act">Exportar JSON</button>
+      </div>
+
+      <div id="filter-empty" class="ux-filter-empty" hidden>
+        <p>Nenhum projeto com esses filtros.</p>
+        <button type="button" class="ux-btn ux-ghost" data-action="clear-filters">Limpar filtros</button>
+      </div>
 
       <!-- Lista Agrupada (padrão) -->
       <div id="ux-groups"></div>

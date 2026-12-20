@@ -20,9 +20,9 @@ Escala e referências em [../production/estimation-reference.md](../production/e
     "total_specs": 25,
     "total_pontos": 131,
     "finalizadas": {
-      "quantidade": 20,
-      "pontos": 99,
-      "percentual": 75.6
+      "quantidade": 21,
+      "pontos": 107,
+      "percentual": 81.7
     },
     "em_andamento": {
       "quantidade": 4,
@@ -30,9 +30,9 @@ Escala e referências em [../production/estimation-reference.md](../production/e
       "percentual": 18.3
     },
     "fila": {
-      "quantidade": 1,
-      "pontos": 8,
-      "percentual": 6.1
+      "quantidade": 0,
+      "pontos": 0,
+      "percentual": 0.0
     },
     "dependendo_alexandre": {
       "quantidade": 0,
@@ -55,9 +55,9 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 
 | Categoria | Quantidade | Pontos | % dos pontos |
 |:---|:---:|:---:|:---:|
-| ⚪ Finalizadas | 20 | 99 | 75.6% |
+| ⚪ Finalizadas | 21 | 107 | 81.7% |
 | 🔴 Em Andamento | 4 | 24 | 18.3% |
-| 🟢 Fila | 1 | 8 | 6.1% |
+| 🟢 Fila | 0 | 0 | 0% |
 | 🟡 Dependendo de mim / Alexandre | 0 | 0 | 0% |
 | ⛔ Impedidas | 0 | 0 | 0% |
 | ➖ Inválidas / Descartadas | 0 | 0 | 0% |
@@ -65,7 +65,7 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 
 ## 3. Agrupamento Detalhado
 
-### ⚪ Finalizadas (20 specs · 99 pontos)
+### ⚪ Finalizadas (21 specs · 107 pontos)
 - **SPEC-0001** (Peso 3) — Setup inicial e painel executivo base (AppDevelopmentControl)
 - **SPEC-0002** (Peso 5) — Saude do portfolio, SDD Maturity Score e direcao executiva (SQLite WAL, scanner, servidor LAN)
 - **SPEC-0003** (Peso 5) — Deep Executive Intelligence: stacks, metadados de continuidade, commits recentes, tripla visualizacao
@@ -84,6 +84,7 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 - **SPEC-0020** (Peso 8) — Ligacoes entre projetos (manual, ajuda e gravacao no projeto)
 - **SPEC-0021** (Peso 5) — Sugestoes de ligacoes entre projetos (deteccao automatica por niveis de prova)
 - **SPEC-0022** (Peso 5) — Diretorio base dinamico e pastas monitoradas configuraveis
+- **SPEC-0023** (Peso 8) — Filtros facetados, busca com operadores e visoes salvas
 - **SPEC-0024** (Peso 5) — Pastas paralelas dentro do projeto (branch, spec e situacao)
 - **SPEC-0025** (Peso 5) — Painel responde durante a varredura
 
@@ -93,8 +94,8 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 - **SPEC-0010** (Peso 8) — Clareza real do portfolio, limpeza de codigo morto, snapshots, auto-scan e frontend 100% offline na LAN
 - **SPEC-0011** (Peso 3) — Versao de Backend e Frontend no cabecalho junto da hora de atualizacao e trava obrigatoria de versao/commit
 
-### 🟢 Fila (1 specs · 8 pontos)
-- **SPEC-0023** (Peso 8) — Filtros facetados, busca com operadores e visoes salvas
+### 🟢 Fila (0 specs · 0 pontos)
+*(nenhuma)*
 
 ### 🟡 Dependendo de mim / Alexandre (0 specs · 0 pontos)
 *(nenhuma)*
@@ -131,7 +132,7 @@ Escala e referências em [../production/estimation-reference.md](../production/e
 | **SPEC-0020** | Ligacoes entre projetos (manual, ajuda e gravacao no projeto) | 8 | ⚪ Finalizada | AGY | — |
 | **SPEC-0021** | Sugestoes de ligacoes entre projetos (deteccao automatica por niveis de prova) | 5 | ⚪ Finalizada | AGY | — |
 | **SPEC-0022** | Diretorio base dinamico e pastas monitoradas configuraveis | 5 | ⚪ Finalizada | Claude | — |
-| **SPEC-0023** | Filtros facetados, busca com operadores e visoes salvas (legado: SPEC-004 (branch claude/spec-004-filtros-facetados)) | 8 | 🟢 Fila | Claude | — |
+| **SPEC-0023** | Filtros facetados, busca com operadores e visoes salvas (legado: SPEC-004 (branch claude/spec-004-filtros-facetados)) | 8 | ⚪ Finalizada | Claude | — |
 | **SPEC-0024** | Pastas paralelas dentro do projeto (branch, spec e situacao) | 5 | ⚪ Finalizada | Claude | — |
 | **SPEC-0025** | Painel responde durante a varredura | 5 | ⚪ Finalizada | Claude | — |
 

@@ -92,11 +92,22 @@ export function weeklyStrip(countsByDay) {
   return { weeks, html: `<span class="ux-tl-strip" aria-hidden="true">${weeks.map((n) => `<i style="height:${n ? Math.max(12, Math.round((n / max) * 100)) : 4}%" class="${n ? '' : 'zero'}"></i>`).join('')}</span>` };
 }
 
-export async function renderPortfolioTimeline(container, projects) {
-  container.innerHTML = '<p class="ux-muted">Carregando…</p>';
+// SPEC-0023: os dados ficam guardados ate a proxima carga de projetos (filtrar nao pede nada ao servidor),
+// e um desenho atrasado nao passa por cima de um mais novo.
+let portfolioRows = null;
+let portfolioDraw = 0;
+export const invalidateTimeline = () => { portfolioRows = null; };
+const loadRows = () => (portfolioRows ||= fetch('/api/timeline')
+  .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+  .then((body) => body.rows || [])
+  .catch(() => { portfolioRows = null; return []; }));
+
+export async function renderPortfolioTimeline(container, projects, { filtered = false } = {}) {
+  const draw = ++portfolioDraw;
+  if (!portfolioRows) container.innerHTML = '<p class="ux-muted">Carregando…</p>';
   const t0 = performance.now();
-  const res = await fetch('/api/timeline');
-  const { rows } = res.ok ? await res.json() : { rows: [] };
+  const rows = await loadRows();
+  if (draw !== portfolioDraw) return;
   const names = new Set(projects.map((p) => p.name));
   const sum = {};
   const per = new Map();
@@ -111,7 +122,7 @@ export async function renderPortfolioTimeline(container, projects) {
     .filter((x) => x.total > 0)
     .sort((a, b) => b.activeWeeks - a.activeWeeks || b.total - a.total);
   container.innerHTML = `<div class="ux-tl">
-    <h3 class="ux-tl-h">Portfólio inteiro</h3>
+    <h3 class="ux-tl-h">${filtered ? 'Projetos filtrados' : 'Portfólio inteiro'}</h3>
     ${heatmapHtml(sum, { label: 'Commits por dia, somando os projetos' })}
     <h3 class="ux-tl-h">Ritmo por projeto <span class="ux-muted ux-small">(semanas com commit nas últimas ${WEEKS})</span></h3>
     ${lines.length ? `<ol class="ux-tl-projects">${lines.map((x) => `<li><a href="${pageHref(x.p.name)}/t/timeline">${escapeHtml(x.p.name)}</a>${x.strip.html}<span class="ux-muted ux-small">${x.activeWeeks} de ${WEEKS} semanas · ${plural(x.total, 'commit', 'commits')}</span></li>`).join('')}</ol>` : '<p class="ux-pp-empty">Nenhum commit nas últimas 26 semanas.</p>'}

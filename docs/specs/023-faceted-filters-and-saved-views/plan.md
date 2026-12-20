@@ -1,49 +1,94 @@
 # PLAN-0023: Filtros facetados, busca com operadores e visões salvas
 
-> 17/12/2026: antiga SPEC-004 (branch `claude/spec-004-filtros-facetados`), renumerada porque 0004 ja e outra spec. A aprovacao de 06/11 vale para a interface antiga: **revisar e reaprovar antes de implementar**.
+Status: APROVADO pela Claude em 20/12/2026 (spec aprovada pelo Alexandre no mesmo dia) · Autora: Claude
 
-Status: APROVADO pelo Alexandre em 2026-11-06 (visoes salvas ficam no navegador) · Autora: Claude
-
-## 1. Arquitetura atual (lida no código)
-- `public/app.js`: estado global `allProjects`, `currentFilter` (um único valor), `currentSort`, `currentViewMode`. `applyFilterAndRender()` aplica busca (`intelligentSearch`), **um** filtro rápido por `if/else if`, e ordena. CONFIRMED.
-- Campos por projeto já disponíveis no payload de `GET /api/projects`: `health_status`, `stack`, `current_phase`, `last_agent`, `worktree_clean`, `worktrees`, `alexandre_pending_count`, `total_specs/done_specs/pending_specs`, `sdd_score`, `days_since_last_change`, `last_tag`, `doc_health`. CONFIRMED em `src/db.js` (colunas) — `doc_health` é texto/JSON: **o formato exato deve ser lido antes da T4** (INFERRED até lá).
-- Chips de filtro estão em `public/index.html` (`#filter-chips`, `data-filter`). CONFIRMED.
+## 1. Arquitetura atual (lida no código em 19 e 20/12/2026) — CONFIRMED
+- `public/app.js`: `currentFilter` (um valor), `currentSort`, `currentViewMode`. `applyFilterAndRender()` roda `intelligentSearch`, um `if/else if` por filtro, ordena e desenha um de cinco modos. Toda ordenação reordena a lista, então a pontuação da busca não tem efeito visível.
+- `intelligentSearch` casa com **qualquer** palavra, não ignora acento e trata `alexandre` e `dirty` como casos especiais. Nenhum teste a cita.
+- `public/js/search.js` (Ctrl K): `matchItem` exige todas as palavras, ignora acento e tolera erro pequeno. É puro.
+- `renderFilters()` monta os botões em `#filter-chips`; `UX_GROUPS` junta `stale` em "Pausados".
+- `GET /api/projects` traz tudo o que os grupos usam. `doc_health` é objeto (`has_agents`, `has_agent_context`, `has_status`, `has_decisions`, ...). Projeto sem git chega com `worktree_clean = 1`.
+- Páginas por hash: `#/p/`, `#/inbox`, `#/links`. Nenhuma navegação do painel apaga a parte `?` do endereço. `?open=<projeto>` já existe.
+- `public/js/timeline.js`: `renderPortfolioTimeline` pede `/api/timeline` a **cada** desenho, sem cuidar de resposta atrasada, e o título diz "Portfólio inteiro" mesmo com a lista filtrada.
 
 ## 2. Abordagem
-Tudo no navegador, sem tocar servidor nem banco (NFR-3).
-1. **Módulo novo `public/filters.js`** (funções puras, testáveis em Node): `parseQuery(texto) → {facets, text, warnings}`, `applyFacets(projects, facets) → projects`, `computeCounts(projects, facets) → {faceta: {valor: n}}`, `serializeState/deserializeState` (URL), `toCsv(projects)`.
-2. **`public/app.js`** deixa de ter a cadeia `if/else if`: `currentFilter` vira `filterState = {facets, text}`; `applyFilterAndRender()` chama o módulo. Os chips antigos mapeiam para facetas (AC-11).
-3. **UI**: painel lateral/gaveta "Filtros" com os grupos e contagens, faixa de etiquetas removíveis acima da lista, menu "Visões" (salvar/abrir/renomear/excluir), botão "Exportar".
-4. **Persistência**: visões em `localStorage` (try/catch, degrade para memória); estado atual em `location.hash` (`#f=...`).
-- **Opções descartadas**: filtrar no servidor (latência e acoplamento sem ganho: 200 projetos cabem no cliente); biblioteca de query/DSL (NFR-5); visões no SQLite (decisão do Alexandre, §9 da spec).
+Tudo no navegador. Nada muda em `src/`.
 
-## 3. Mapa requisito → código
+**Estado único** em `app.js`: `{ search, facets: { grupo: [valores] }, sort, view }`. O filtro efetivo é a união de `facets` com o que `parseQuery(search)` reconhece. O operador fica no texto da caixa; tirar a etiqueta dele remove o trecho da caixa.
+
+**Módulos novos**
+| Arquivo | O quê |
+|---|---|
+| `public/js/filters.js` | puro: definição dos grupos, valor de cada projeto, `parseQuery`, `applyFilters`, `countOptions`, `serializeState`, `readState`, `exportRows`, `toCsv` |
+| `public/js/saved-views.js` | ler e gravar visões no `localStorage`, com queda para memória |
+| `public/js/filter-panel.js` | painel "Filtros", etiquetas, menu "Visões" e botões de exportar |
+
+**Valor de cada grupo**
+| Grupo | Regra |
+|---|---|
+| saude | `health_status`; valor desconhecido conta como `paused` |
+| stack | `stack`; vazio ou `Indefinida` = `desconhecida` |
+| sujo | sem git → `semgit`; senão `worktree_clean === 0` → `sim`, senão `nao` |
+| paralelas | `parallelsOf(p).length > 0` |
+| pendente | `alexandre_pending_count > 0` |
+| specs | `total_specs === 0` → `sem`; `pending_specs === 0` → `concluidas`; senão `pendentes` |
+| sdd | `0-39`, `40-69`, `70-100` |
+| parado | `ate7`, `8-30`, `31-90`, `90+`; sem git e sem data nenhuma fica fora de todas |
+| tag | sem git → `semgit`; senão `tem` ou `nunca` |
+| falta | cada `has_*` falso; sem `doc_health`, nenhum (desconhecido não é "falta") |
+| producao | `production.status`: `absent`, `valid`, `valid_with_alerts`, `rejected` |
+
+**Contagem (AC-3), como a spec escreve:** opção não marcada mostra quantos projetos a lista teria se ela fosse marcada (num grupo de várias escolhas, soma às já marcadas; num grupo de uma, substitui). Opção marcada mostra quantos da lista atual são dela.
+
+**Botões atuais (AC-11):** clicar num botão troca a seleção dos três grupos que eles representam (saúde, alterações, paralelas) e não mexe nos demais. "Todos" limpa todos os grupos e mantém o texto, como hoje. "Pausados" = `paused` + `stale`. As contagens dos botões continuam sendo do portfólio inteiro.
+
+**Texto livre (FR-9):** palavras separadas por espaço, todas exigidas, com `matchItem` sobre nome, stack, propósito, fase, próxima ação, caminho, pastas, saúde (rótulo em português), tag e agente. Separar por espaço preserva `c#` e `.net`.
+
+**Endereço (AC-8, AC-15):** parte `?` via `history.replaceState`: `q`, `sort`, `view` e um `f=grupo:valor` por seleção. `open` é preservado. O que não for reconhecido é ignorado. "Copiar link LAN" passa a copiar o endereço da rede mais essa parte.
+
+**Visões (AC-7):** `localStorage['adc-views'] = [{ name, state }]`, com o mesmo formato do endereço. Nome vazio é recusado; nome repetido pede confirmação na própria lista antes de substituir (sem `confirm()` do navegador).
+
+**Modos (AC-10, AC-12):** com filtro ou busca e lista vazia, um bloco único "nenhum projeto" com "Limpar filtros" substitui o conteúdo de qualquer modo. Na Linha do tempo, os dados ficam guardados até a próxima carga de projetos (NFR-3), resposta atrasada é descartada e o título vira "Projetos filtrados" quando houver filtro.
+
+**Exportação (AC-9, AC-16):** no navegador, por Blob. CSV em UTF-8 com BOM e `;`. Colunas: nome, saúde, stack, fase, dias parado, specs, SDD, pendências. Texto começando com `=`, `+`, `-`, `@`, tabulação ou retorno recebe `'` na frente. JSON com os mesmos campos, sem o prefixo.
+
+**Opções descartadas**
+- Estado em `#f=`: colide com as páginas por hash e os comandos do Ctrl K gravam `#/`.
+- Filtrar no servidor: fere NFR-3 sem ganho com 200 projetos.
+- Trocar o motor do Ctrl K: não é preciso; `matchItem` é reaproveitado sem alteração.
+- Painel lateral modal: exige prender o foco; um bloco que abre abaixo dos botões funciona melhor em 400 px.
+
+## 3. Requisito → código
 | Req | Onde |
 |---|---|
-| FR-1/FR-2 | `filters.js: applyFacets, computeCounts` |
-| FR-3/FR-4 | `filters.js: parseQuery` + render de etiquetas em `app.js` |
-| FR-5 | `app.js` (menu Visões) + `filters.js: serialize` |
-| FR-6 | `app.js` (ler/gravar `location.hash`) |
-| FR-7 | `filters.js: toCsv` + download por Blob |
-| FR-8 | `app.js: renderProjectsGrid/Table` (estado vazio) |
+| FR-1, FR-2 | `filters.js: applyFilters, countOptions` |
+| FR-3, FR-9 | `filters.js: parseQuery` + `search.js: matchItem` |
+| FR-4 | `filter-panel.js` (etiquetas) |
+| FR-5 | `saved-views.js` + `filter-panel.js` |
+| FR-6 | `filters.js: serializeState, readState` + `app.js` |
+| FR-7 | `filters.js: exportRows, toCsv` + `filter-panel.js` |
+| FR-8 | `app.js: applyFilterAndRender` |
+| NFR-3 | `timeline.js` (cache) |
 
-## 4. Arquivos a mexer / a NÃO mexer
-- Mexer: `public/filters.js` (novo), `public/app.js`, `public/index.html`, `test/test_filters.mjs` (novo), `test/test_all.mjs` (registrar suíte), docs de estado.
-- **Não mexer**: `src/scanner.js`, `src/db.js`, `src/evaluator.js`, `src/server.js` (a menos que o servidor precise servir `filters.js`: ele já serve `public/` por caminho, CONFIRMED em `server.js`).
+## 4. Arquivos
+- **Mexer:** os três módulos novos, `public/app.js`, `public/index.html`, `public/styles.css`, `public/js/timeline.js`, `public/js/version.js` (FE 1.15.0), `test/test_filters_spec23.mjs` (novo), `package.json` (só para incluir o teste em `npm test`), `tools/headless/spec23-filters.mjs`, `tools/perf/bench-filters-spec23.mjs`, `tools/perf/page-load-spec23.mjs`, docs.
+- **Não mexer:** `src/`, `public/js/search.js`, `public/js/palette.js`.
 
 ## 5. Riscos
 | Risco | Mitigação |
 |---|---|
-| `doc_health` com formato inesperado | ler formato na T4; faceta "Documentação" some se não houver dado |
-| Estado na URL grande demais | serializar só facetas ativas, com chaves curtas |
-| Regressão nos chips atuais | AC-11 coberto por teste |
-| Foco do SO/VS Code | **nenhum** comando de teste abre janela; verificação visual só depois das 23:59 ou com o Alexandre longe (METODO §16, §21); subir servidor só por `start-silent.ps1` |
+| Testes antigos leem `app.js` e `index.html` | manter os ids e funções que `test_visual_spec12` exige; não editar teste antigo para passar |
+| Stack com `#`, `+` e espaço no endereço | `URLSearchParams` codifica; teste de ida e volta |
+| Contagens recalculadas a cada tecla | texto pré-normalizado por projeto (`WeakMap`); medir NFR-1 com busca e painel abertos |
+| `replaceState` a cada tecla | gravar só quando muda; um atraso faria o "voltar" do navegador ler o estado velho |
+| Painel novo quebrar 400 px ou um tema | capturas nos dois tamanhos e em dois temas; só variáveis de tema, sem vermelho |
+| Roubar foco | telas só em Chrome sem janela (`tools/headless/cdp.mjs`) |
 
-## 6. Estratégia de teste por AC
-- AC-1,2,3,4,5,6,9,10,11: testes unitários de `filters.js` em Node (`test/test_filters.mjs`), cada teste cita o AC.
-- AC-7,8 (localStorage e URL): teste unitário da serialização + verificação visual registrada.
-- NFR-1: script `tools/perf/bench-filters.mjs` com 200 projetos sintéticos, antes/depois. NFR-2: tempo de carga medido com o mesmo script antes e depois (zero regressão, §18.5).
-- Verificação visual: captura de tela via UI Automation/navegador em segundo plano, **sem roubar foco**.
+## 6. Teste por AC
+- Puro (`test_filters_spec23.mjs`): AC-1, 2, 3, 4, 5, 9, 11, 13, 16, ida e volta do estado (AC-7, AC-8), armazenamento indisponível.
+- Tela em Chrome sem janela, com projetos de teste: AC-6, 7, 8, 10, 12, 14, 15, teclado, 400 px e temas, sem pedido novo ao filtrar (NFR-3).
+- NFR-1: `bench-filters-spec23.mjs`, 200 projetos sintéticos. NFR-2: `page-load-spec23.mjs`, 200 projetos, 5 rodadas alternadas entre a `main` e a branch.
 
 ## Histórico
-- 2026-11-06 · rascunho criado.
+- 2026-11-06 · primeiro plano (interface antiga, descartado).
+- 2026-12-20 · refeito sobre a spec aprovada e o código atual.

@@ -1429,8 +1429,8 @@
       ],
       "title": "Filtros facetados, busca com operadores e visoes salvas",
       "type": "feature",
-      "state": "not_started",
-      "category": "fila",
+      "state": "completed",
+      "category": "finalizadas",
       "priority": null,
       "owner": "Claude",
       "points": 8,
@@ -1445,14 +1445,19 @@
         "note": "horas nao estimadas"
       },
       "progress": {
-        "development": 0,
-        "test_validation": 0,
-        "integration": 0,
-        "documentation": 40,
+        "development": 100,
+        "test_validation": 100,
+        "integration": 100,
+        "documentation": 100,
         "overall_rule": "media simples das 4 dimensoes"
       },
-      "progress_note": "Rascunho de 06/11/2026, aprovado pelo Alexandre contra a interface antiga e nunca implementado. Revisar contra a interface atual (SPEC-0012 a 0020) e reaprovar antes de executar.",
+      "progress_note": "Integrada na main pelo /ship- do Alexandre em 20/12/2026 (FE 1.15.0). NOT TESTED: link da rede em outro computador, CSV no Excel, leitor de tela.",
       "evidence": [
+        {
+          "kind": "doc",
+          "ref": "docs/agents/handoffs/2026-12-20_0150_claude_spec-0023.md",
+          "note": "estado por AC, medicoes e o que nao foi provado"
+        },
         {
           "kind": "doc",
           "ref": "docs/specs/023-faceted-filters-and-saved-views/spec.md",

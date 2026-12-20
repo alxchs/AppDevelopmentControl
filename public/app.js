@@ -7,25 +7,30 @@ import { initProjectPage, pageHref } from './js/project-page.js';
 import { renderRadar } from './js/radar.js';
 import { initPalette } from './js/palette.js';
 import { initDepMap } from './js/depmap.js';
-import { initTimeline, renderPortfolioTimeline } from './js/timeline.js';
+import { initTimeline, renderPortfolioTimeline, invalidateTimeline } from './js/timeline.js';
 import { initInboxPage, setInboxActions, onInboxChange, inboxHref, sortOpen } from './js/inbox.js';
 import { initLinksPage } from './js/links.js';
 import { initLinksWizard } from './js/links-wizard.js';
 import { startSyncFeedback, syncErrorMessage } from './js/sync-button.js';
 import { createScanWatch } from './js/scan-watch.js';
 import { setupBaseDirs } from './js/base-dirs.js';
-import { initWorktrees, parallelsOf, summaryText, folderTerms } from './js/worktrees.js';
+import { initWorktrees, parallelsOf, summaryText } from './js/worktrees.js';
+import { effectiveFilters, applyFilters, chooseChip, activeChip, serializeState, readState } from './js/filters.js';
+import { isPageHash } from './js/views.js';
+import { setupFilterPanel } from './js/filter-panel.js';
 
 let allProjects = [];
 let allAlexandreActions = [];
 let kpiData = null;
-let currentFilter = 'all';
+let filterFacets = {}; // SPEC-0023: marcados no painel e nos botoes; os operadores ficam no texto da busca
 let currentSort = 'priority';
 let currentViewMode = 'list'; // 'list', 'pipeline', 'table' ou 'radar'
 let showAllWaiting = false;
 let selectedProject = null;
 let drawerReturnFocus = null;
 let linksPage = null;
+let filterPanel = null;
+let lastFiltered = []; // a lista que esta na tela, na ordem da tela (exportacao)
 let firstSyncPending = false; // SPEC-0025 (AC-7): ainda sem dados, com a primeira varredura por terminar
 
 const ALERT_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
@@ -87,6 +92,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     applyFilterAndRender();
   });
   renderVersions(null);
+  restoreState(location.search); // SPEC-0023: filtros, ordem e modo vem do endereco
+  window.addEventListener('popstate', () => {
+    if (isPageHash()) return;
+    restoreState(location.search);
+    applyFilterAndRender();
+  });
   await loadAllData();
   lucide.createIcons();
   const openParam = new URLSearchParams(location.search).get('open');
@@ -104,7 +115,9 @@ function setupEventListeners() {
 
   // Copiar link LAN
   document.getElementById('btn-copy-lan').addEventListener('click', () => {
-    const text = document.getElementById('lan-primary-url').innerText;
+    const base = document.getElementById('lan-primary-url').innerText;
+    const query = serializeState(currentState());
+    const text = query ? `${base.replace(/\/$/, '')}/?${query}` : base;
     navigator.clipboard.writeText(text).then(() => {
       showToast(`Link LAN copiado: ${text}`, 'success');
     }).catch(() => {
@@ -127,6 +140,9 @@ function setupEventListeners() {
       // link comum (#/p/...): o navegador troca o hash e a pagina do projeto abre
     } else if (action === 'open-drawer' && projectName) {
       openDrawer(projectName, btn);
+    } else if (action === 'clear-filters') {
+      setFilterState({ search: '', facets: {} });
+      document.getElementById('search-input').focus();
     } else if (action === 'show-all-waiting') {
       showAllWaiting = true;
       renderWaiting();
@@ -200,15 +216,20 @@ function setupEventListeners() {
   const btnViewTimeline = document.getElementById('btn-view-timeline');
   if (btnViewTimeline) btnViewTimeline.addEventListener('click', () => setViewMode('timeline'));
 
+  filterPanel = setupFilterPanel({
+    getState: filterState, setState: setFilterState, getProjects: () => allProjects, escapeHtml,
+    getFiltered: () => lastFiltered,
+    getViewQuery: () => serializeState(currentState()),
+    applyView: (query) => { restoreState(query); applyFilterAndRender(); }
+  });
+
   // Filtros rápidos (delegação)
   const filterChips = document.getElementById('filter-chips');
   if (filterChips) {
     filterChips.addEventListener('click', (e) => {
       const target = e.target.closest('[data-filter]');
       if (!target) return;
-      currentFilter = target.dataset.filter;
-      renderFilters();
-      applyFilterAndRender();
+      setFilterState(chooseChip(filterState(), target.dataset.filter));
     });
   }
 
@@ -261,6 +282,11 @@ function setupEventListeners() {
 }
 
 function setViewMode(mode) {
+  showViewMode(mode);
+  applyFilterAndRender();
+}
+
+function showViewMode(mode) {
   currentViewMode = mode;
   const btnList = document.getElementById('btn-view-list');
   const btnPipeline = document.getElementById('btn-view-pipeline');
@@ -298,7 +324,6 @@ function setViewMode(mode) {
     if (pipelineSection) pipelineSection.classList.add('hidden');
     tableSection.classList.remove('hidden');
   }
-  applyFilterAndRender();
 }
 
 function switchModalTab(tabId) {
@@ -342,6 +367,7 @@ async function loadAllData() {
     }
 
     scanWatch.loaded(statusRes);
+    invalidateTimeline();
     renderHero(kpiData);
     renderWaiting();
     renderNumbers(kpiData);
@@ -504,77 +530,56 @@ function renderNumbers(kpis) {
   }
 }
 
-// Mecanismo de Busca Inteligente Autocontido (Zero Tokens)
-function intelligentSearch(query, list) {
-  if (!query || !query.trim()) return list;
-
-  const terms = query.toLowerCase().trim().split(/\s+/).filter(t => t);
-
-  return list.map(item => {
-    let score = 0;
-    const nameLower = (item.name || '').toLowerCase();
-    const stackLower = (item.stack || '').toLowerCase();
-    const purposeLower = (item.purpose || '').toLowerCase();
-    const phaseLower = (item.current_phase || '').toLowerCase();
-    const nextLower = (item.next_action || '').toLowerCase();
-    const pathLower = (item.path || '').toLowerCase();
-    const healthLower = (item.health_status || '').toLowerCase();
-    const tagLower = (item.last_tag || '').toLowerCase();
-    const agentLower = (item.last_agent || '').toLowerCase();
-    const worktreesLower = folderTerms(item);
-
-    for (const term of terms) {
-      if (nameLower === term) score += 50;
-      else if (nameLower.startsWith(term)) score += 30;
-      else if (nameLower.includes(term)) score += 20;
-
-      if (stackLower.includes(term)) score += 25;
-      if (phaseLower.includes(term)) score += 15;
-      if (nextLower.includes(term)) score += 15;
-      if (purposeLower.includes(term)) score += 10;
-      if (pathLower.includes(term)) score += 5;
-      if (worktreesLower.includes(term)) score += 15;
-      if (healthLower.includes(term)) score += 25;
-      if (tagLower.includes(term)) score += 20;
-      if (agentLower.includes(term)) score += 15;
-
-      if (term === 'alexandre' && item.alexandre_pending_count > 0) score += 40;
-      if (term === 'dirty' && item.worktree_clean === 0) score += 30;
-    }
-
-    return { item, score };
-  })
-  .filter(res => res.score > 0)
-  .sort((a, b) => b.score - a.score)
-  .map(res => res.item);
+// SPEC-0023: estado dos filtros (texto da busca + grupos marcados)
+function filterState() {
+  return { search: document.getElementById('search-input').value, facets: filterFacets };
 }
+
+function setFilterState({ search, facets }) {
+  filterFacets = facets;
+  document.getElementById('search-input').value = search;
+  document.getElementById('btn-clear-search').classList.toggle('hidden', !search.trim());
+  applyFilterAndRender();
+}
+
+const currentState = () => ({ ...filterState(), sort: currentSort, view: currentViewMode });
+
+function writeAddress() {
+  const params = new URLSearchParams(location.search);
+  ['q', 'sort', 'view', 'f'].forEach(k => params.delete(k));
+  for (const [k, v] of new URLSearchParams(serializeState(currentState()))) params.append(k, v);
+  const query = params.toString();
+  const next = location.pathname + (query ? `?${query}` : '') + location.hash;
+  if (next !== location.pathname + location.search + location.hash) history.replaceState(history.state, '', next);
+}
+
+function restoreState(query) {
+  const state = readState(query);
+  filterFacets = state.facets;
+  document.getElementById('search-input').value = state.search;
+  document.getElementById('btn-clear-search').classList.toggle('hidden', !state.search.trim());
+  currentSort = state.sort;
+  document.getElementById('sort-select').value = state.sort;
+  showViewMode(state.view);
+}
+
+function syncFilterChips(facets) {
+  const key = activeChip(facets);
+  document.querySelectorAll('#filter-chips [data-filter]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.filter === key)));
+}
+
+const VIEW_SECTIONS = ['ux-groups', 'projects-pipeline-container', 'projects-table-container', 'projects-radar-container', 'projects-timeline-container'];
 
 // Filtragem, Ordenação e Renderização
 function applyFilterAndRender() {
-  const query = document.getElementById('search-input').value;
-  let filtered = [...allProjects];
-
-  // 1. Busca inteligente
-  if (query.trim()) {
-    filtered = intelligentSearch(query, filtered);
-  }
-
-  // 2. Filtro rápido
-  if (currentFilter === 'health-active') {
-    filtered = filtered.filter(p => p.health_status === 'active');
-  } else if (currentFilter === 'health-blocked') {
-    filtered = filtered.filter(p => p.health_status === 'blocked');
-  } else if (currentFilter === 'health-stable') {
-    filtered = filtered.filter(p => p.health_status === 'stable');
-  } else if (currentFilter === 'health-incubating') {
-    filtered = filtered.filter(p => p.health_status === 'incubating');
-  } else if (currentFilter === 'health-paused') {
-    filtered = filtered.filter(p => groupOf(p) === 'paused');
-  } else if (currentFilter === 'with-worktrees') {
-    filtered = filtered.filter(p => parallelsOf(p).length > 0);
-  } else if (currentFilter === 'tree-dirty') {
-    filtered = filtered.filter(p => p.worktree_clean === 0);
-  }
+  // 1 e 2. Grupos marcados, operadores e texto livre (SPEC-0023)
+  const filters = effectiveFilters(filterState());
+  const { facets, terms, tags } = filters;
+  const filtered = applyFilters(allProjects, facets, terms);
+  const filtering = tags.length > 0 || terms.length > 0;
+  syncFilterChips(facets);
+  filterPanel?.update(filters);
+  writeAddress();
 
   // 3. Ordenação
   const priorityScore = (p) => {
@@ -603,8 +608,15 @@ function applyFilterAndRender() {
     filtered.sort((a, b) => b.days_since_last_change - a.days_since_last_change);
   }
 
+  lastFiltered = filtered;
   document.getElementById('filtered-count').innerText = filtered.length;
   document.getElementById('total-count').innerText = allProjects.length;
+
+  // Lista vazia por causa de filtro: um aviso so, em qualquer modo (AC-10).
+  const empty = filtering && !filtered.length && allProjects.length > 0;
+  document.getElementById('filter-empty').hidden = !empty;
+  VIEW_SECTIONS.forEach(id => { document.getElementById(id).hidden = empty; });
+  if (empty) return;
 
   if (currentViewMode === 'list') {
     renderProjectsList(filtered);
@@ -613,7 +625,7 @@ function applyFilterAndRender() {
   } else if (currentViewMode === 'radar') {
     renderRadar(document.getElementById('projects-radar-container'), filtered);
   } else if (currentViewMode === 'timeline') {
-    renderPortfolioTimeline(document.getElementById('projects-timeline-container'), filtered);
+    renderPortfolioTimeline(document.getElementById('projects-timeline-container'), filtered, { filtered: filtering });
   } else {
     renderProjectsTable(filtered);
   }
@@ -717,8 +729,9 @@ function renderFilters() {
   ].filter(x => x.key === 'all' || x.n > 0);
 
   container.innerHTML = items.map(x =>
-    `<button class="ux-filter" role="tab" type="button" data-filter="${x.key}" aria-selected="${currentFilter === x.key}">${x.label}<span>${x.n}</span></button>`
+    `<button class="ux-filter" role="tab" type="button" data-filter="${x.key}" aria-selected="false">${x.label}<span>${x.n}</span></button>`
   ).join('');
+  syncFilterChips(effectiveFilters(filterState()).facets);
 }
 
 function renderProjectRow(p, max30) {
