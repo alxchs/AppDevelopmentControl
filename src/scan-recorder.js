@@ -11,6 +11,7 @@ export class ScanRecorder {
     this.purge = null;
     this.snapshotAt = null;
     this.projects = new Map(); // nome -> { ops, record, worktrees, specs }
+    this.names = []; // nomes decididos (SPEC-0022): gravados mesmo que o projeto falhe, para ninguem tomar
   }
 
   group(name) {
@@ -28,6 +29,7 @@ export class ScanRecorder {
 
   // --- leituras ---
   getMonitoredPaths() { return this.snapshot.monitoredPaths; }
+  getProjectNames() { return this.snapshot.projectNames || []; }
   getWorktreeCache(name) { return this.snapshot.worktreeCache[name] || []; }
   getDismissedFingerprints(name) { return new Set(this.snapshot.dismissed[name] || []); }
 
@@ -43,6 +45,7 @@ export class ScanRecorder {
   // --- gravacoes ---
   purgeNonExistentProjects(names) { this.purge = [...names]; }
   saveDailySnapshot(nowIso) { this.snapshotAt = nowIso; }
+  saveProjectNames(list) { this.names.push(...list); }
 
   upsertProject(record) {
     this.group(record.name).record = record;
@@ -74,15 +77,16 @@ export class ScanRecorder {
     return {
       purge: this.purge,
       snapshotAt: this.snapshotAt,
+      names: this.names,
       projects: [...this.projects].filter(([name]) => !failed.has(name)).map(([name, g]) => ({ name, ops: g.ops })),
       failures
     };
   }
 }
 
-function recordingScanner(snapshot, { baseDir, now, gitTimeoutMs, gitCommand, onProject, skip = [] }) {
+function recordingScanner(snapshot, { baseDir, baseDirs, now, gitTimeoutMs, gitCommand, onProject, skip = [] }) {
   const recorder = new ScanRecorder(snapshot);
-  const scanner = new ProjectScanner(recorder, baseDir, { now: now ? () => now : undefined, gitTimeoutMs, gitCommand });
+  const scanner = new ProjectScanner(recorder, baseDir || null, { baseDirs, now: now ? () => now : undefined, gitTimeoutMs, gitCommand });
   const skipped = new Map(skip.map(s => [s.name, s.reason]));
   const scanProject = scanner.scanCanonicalProject.bind(scanner);
   const enrichProject = scanner.enrichProject.bind(scanner);
@@ -104,11 +108,11 @@ function recordingScanner(snapshot, { baseDir, now, gitTimeoutMs, gitCommand, on
 // Varredura inteira (projetos e pastas paralelas), sem gravar. onProject avisa cada projeto iniciado.
 export async function collectScan(snapshot, options) {
   const { recorder, scanner } = recordingScanner(snapshot, options);
-  const hadBase = fs.existsSync(options.baseDir);
+  const present = scanner.activeBaseDirs().filter(dir => fs.existsSync(dir));
   const results = scanner.scanAll();
   await scanner.enrichWorktrees();
   // Pasta base desconectada no meio: o que foi lido e lixo, a varredura inteira falha e os dados anteriores ficam.
-  if (hadBase && !fs.existsSync(options.baseDir)) throw new Error('a pasta base ficou indisponível durante a varredura');
+  if (present.some(dir => !fs.existsSync(dir))) throw new Error('a pasta base ficou indisponível durante a varredura');
   return { ...recorder.result(scanner.failures), count: results.length };
 }
 

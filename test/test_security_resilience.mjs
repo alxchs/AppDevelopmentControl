@@ -156,7 +156,8 @@ server.listen(0, '127.0.0.1', async () => {
     assert.strictEqual(regRes.status, 200, `POST /api/projects/register deve retornar 200, obtido: ${regRes.status}`);
     const regData = JSON.parse(regRes.body);
     assert.strictEqual(regData.success, true, 'Resposta deve conter success: true');
-    assert(regData.project && regData.project.name === 'AppDevControlApi', 'Projeto cadastrado deve constar na resposta');
+    // SPEC-0022 (FR-007): o nome fica preso ao caminho; registrar a mesma pasta de novo nao cria um segundo projeto.
+    assert(regData.project && regData.project.name === 'AppDevControlSelf', 'Projeto cadastrado deve constar na resposta');
     console.log(' -> OK: AC-7 aprovado (scanSingleProject e POST /api/projects/register funcionam perfeitamente).');
 
     // ---------------------------------------------------------

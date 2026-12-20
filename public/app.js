@@ -13,6 +13,7 @@ import { initLinksPage } from './js/links.js';
 import { initLinksWizard } from './js/links-wizard.js';
 import { startSyncFeedback, syncErrorMessage } from './js/sync-button.js';
 import { createScanWatch } from './js/scan-watch.js';
+import { setupBaseDirs } from './js/base-dirs.js';
 import { initWorktrees, parallelsOf, summaryText, folderTerms } from './js/worktrees.js';
 
 let allProjects = [];
@@ -236,10 +237,21 @@ function setupEventListeners() {
 
   // Modal Adicionar Projeto
   const addModal = document.getElementById('modal-add-project');
+  const baseDirs = setupBaseDirs({
+    escapeHtml,
+    alertIcon: ALERT_ICON,
+    onSaved: async () => {
+      showToast('Pastas atualizadas. Sincronizando os projetos.', 'success');
+      scanWatch.expectScan();
+      scanWatch.waitForEnd();
+      await scanWatch.poll();
+    }
+  });
   document.getElementById('btn-add-project').addEventListener('click', () => {
     document.getElementById('add-project-path').value = '';
     document.getElementById('add-project-label').value = '';
     document.getElementById('add-project-error').classList.add('hidden');
+    baseDirs.refresh();
     addModal.classList.remove('hidden');
   });
 

@@ -30,6 +30,7 @@ export function describeScan(status, { elapsedMs = 0, projectCount = 0, now = Da
     alerts.push(`A sincronização falhou: ${status.lastScanError}.${at ? ` Os dados de ${at} continuam.` : ''}`);
   }
   for (const f of failed) alerts.push(`${f.name}: ${f.reason}. Mantidos os dados anteriores.`);
+  if (status.foldersWarning) alerts.push(status.foldersWarning); // SPEC-0022 (AC-1b, AC-6)
   const firstSync = !status.lastScanAt && !status.lastScanError && projectCount === 0;
 
   let text;

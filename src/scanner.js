@@ -7,6 +7,11 @@ import { readProductionControl, mapToLegacy, computeProductionMetrics } from './
 import { getWorktreesForRepo, getWorktreeDetails, getMainHead, getBranchWork, readHeadBranch, worktreePathKey, getDaysSinceLastActivity } from './worktrees.js';
 import { buildCatalog, linkSpecs, readBranchContext } from './spec-links.js';
 import { GitBudget, gitSync } from './git-run.js';
+import { fileURLToPath } from 'url';
+import { resolveDefaultBaseDirs, normalizeProjectPath } from './paths.js';
+import { assignProjectNames } from './project-names.js';
+
+export const PANEL_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const SPECS_MASTER_CANDIDATES = ['docs/specs/SPECS.md', 'SPECS.md', 'docs/SPECS.md'];
 
@@ -64,9 +69,12 @@ export function finalizeRecord(record, openActions) {
 }
 
 export class ProjectScanner {
-  constructor(db, baseDir = 'c:\\desenv\\utils', opts = {}) {
+  // baseDir: uma pasta fixa (testes, medicao). Sem ela, valem as pastas configuradas (SPEC-0022).
+  constructor(db, baseDir = null, opts = {}) {
     this.db = db;
     this.baseDir = baseDir;
+    this.fixedBaseDirs = opts.baseDirs; // ja resolvidas por quem chamou (varredura em outra linha de execucao)
+    this.baseDirOpts = opts.baseDirOpts;
     this.nowIso = opts.now || (() => new Date().toISOString()); // relogio injetavel (testes deterministicos)
     this.fixedNow = opts.now; // a varredura em outra linha de execucao (SPEC-0025) recebe o valor, nao a funcao
     // SPEC-0025 (FR-005): limite de git por projeto e comando injetavel (testes).
@@ -74,6 +82,17 @@ export class ProjectScanner {
     this.gitCommand = opts.gitCommand;
     this.budgets = new Map(); // nome -> GitBudget da varredura atual
     this.failures = []; // [{ name, reason }] da varredura atual
+  }
+
+  // Situacao das pastas base: ativas, ausentes, recusadas e de onde vieram.
+  baseDirState() {
+    const fixed = this.fixedBaseDirs || (this.baseDir ? [this.baseDir] : null);
+    if (fixed) return { source: 'fixed', effective: fixed, configured: [], missing: [], invalid: [], invalidExternal: [], fallbackRejected: null };
+    return resolveDefaultBaseDirs(process.env, PANEL_ROOT, { ...this.baseDirOpts, savedDirs: this.db.getBaseDirs() });
+  }
+
+  activeBaseDirs() {
+    return this.baseDirState().effective;
   }
 
   newBudget() {
@@ -90,9 +109,11 @@ export class ProjectScanner {
   }
 
   scanSingleProject(projectPath, label, isCustom = false) {
-    const name = label || path.basename(projectPath);
+    const baseName = label || path.basename(projectPath);
+    const [entry] = assignProjectNames([{ path: projectPath, baseName, baseDir: path.dirname(projectPath) }], this.db.getProjectNames(), { rebind: false });
+    this.db.saveProjectNames([entry]);
     return this.scanCanonicalProject({
-      name,
+      name: entry.name,
       path: projectPath,
       worktrees: [],
       isCustom
@@ -102,103 +123,80 @@ export class ProjectScanner {
   scanAll() {
     this.budgets = new Map();
     this.failures = [];
-    const mainProjects = new Map(); // name -> { name, path, worktrees: [] }
+    const found = []; // projetos principais: { name (da pasta), path, baseDir, worktrees, isCustom }
     const candidateWorktrees = []; // worktrees que ainda precisam de pai
 
-    // 1. Ler todas as subpastas da pasta base (comportamento original preservado)
-    if (fs.existsSync(this.baseDir)) {
-      const entries = fs.readdirSync(this.baseDir, { withFileTypes: true });
+    // 1. Ler todas as subpastas de cada pasta base
+    for (const baseDir of this.activeBaseDirs()) {
+      if (!fs.existsSync(baseDir)) continue;
+      const entries = fs.readdirSync(baseDir, { withFileTypes: true });
 
       for (const entry of entries) {
         if (!entry.isDirectory()) continue;
         if (entry.name.startsWith('.') || entry.name.startsWith('_')) continue;
         if (entry.name === 'ProjectsDashboard') continue;
 
-        const pPath = path.join(this.baseDir, entry.name);
+        const pPath = path.join(baseDir, entry.name);
         const gitPath = path.join(pPath, '.git');
-
-        let isWorktree = false;
-        let gitCommonDir = null;
-
-        if (fs.existsSync(gitPath)) {
-          const stat = fs.statSync(gitPath);
-          if (!stat.isDirectory()) {
-            isWorktree = true;
-            gitCommonDir = gitCommonDirForPath(pPath);
-          }
-        }
+        const isWorktree = fs.existsSync(gitPath) && !fs.statSync(gitPath).isDirectory();
 
         if (isWorktree) {
-          candidateWorktrees.push({ name: entry.name, path: pPath, gitCommonDir });
+          candidateWorktrees.push({ name: entry.name, path: pPath, baseDir, gitCommonDir: gitCommonDirForPath(pPath) });
         } else {
-          mainProjects.set(entry.name, {
-            name: entry.name,
-            path: pPath,
-            worktrees: [],
-            isCustom: false
-          });
+          found.push({ name: entry.name, path: pPath, baseDir, worktrees: [], isCustom: false });
         }
       }
     }
 
-    // 2. Associar pelo diretório Git comum, sem inferir vínculo pelo nome.
+    // 2. Associar pelo diretório Git comum (vale entre pastas base), sem inferir vínculo pelo nome.
     const projectByGitDir = new Map();
-    for (const project of mainProjects.values()) {
+    for (const project of found) {
       const common = gitCommonDirForPath(project.path);
       if (common) projectByGitDir.set(common, project);
     }
     for (const wt of candidateWorktrees) {
       const parent = projectByGitDir.get(wt.gitCommonDir);
-      if (parent) {
-        parent.worktrees.push(wt);
-      } else {
-        mainProjects.set(wt.name, {
-          name: wt.name,
-          path: wt.path,
-          worktrees: []
-        });
-      }
+      if (parent) parent.worktrees.push({ name: wt.name, path: wt.path, gitCommonDir: wt.gitCommonDir });
+      else found.push({ name: wt.name, path: wt.path, baseDir: wt.baseDir, worktrees: [] });
     }
 
-    // 3. Pastas sem Git com padrão <NomePrincipal>-<sufixo> são avisos de pasta sobrando.
-    for (const [name, p] of Array.from(mainProjects.entries())) {
+    // 3. Pastas sem Git com padrão <NomePrincipal>-<sufixo> são avisos de pasta sobrando, só dentro da mesma base.
+    const mainProjects = [...found];
+    for (const p of found) {
       if (fs.existsSync(path.join(p.path, '.git'))) continue;
-      const parentName = [...mainProjects.keys()]
-        .filter(candidate => candidate !== name && (name.startsWith(`${candidate}-`) || name.startsWith(`${candidate}_`)))
-        .sort((a, b) => b.length - a.length)[0];
-      if (parentName) {
-        const parent = mainProjects.get(parentName);
-        parent.worktrees.push({ name, path: p.path, type: 'leftover' });
-        mainProjects.delete(name);
+      const parent = mainProjects
+        .filter(c => c !== p && c.baseDir === p.baseDir && (p.name.startsWith(`${c.name}-`) || p.name.startsWith(`${c.name}_`)))
+        .sort((a, b) => b.name.length - a.name.length)[0];
+      if (parent) {
+        parent.worktrees.push({ name: p.name, path: p.path, type: 'leftover' });
+        mainProjects.splice(mainProjects.indexOf(p), 1);
       }
     }
 
-    // 4. Incorporar caminhos customizados monitorados
-    const customPaths = this.db.getMonitoredPaths();
-    for (const cp of customPaths) {
-      if (fs.existsSync(cp.path)) {
-        const name = cp.label || path.basename(cp.path);
-        const common = gitCommonDirForPath(cp.path);
-        // AC-1: pasta monitorada que e paralela de um projeto ja listado fica dentro dele.
-        if (common && projectByGitDir.has(common)) continue;
-        if (!mainProjects.has(name)) {
-          mainProjects.set(name, {
-            name,
-            path: cp.path,
-            worktrees: [],
-            isCustom: true
-          });
-        }
-      }
+    // 4. Incorporar caminhos registrados à mão
+    const listed = new Set(mainProjects.flatMap(p => [p.path, ...p.worktrees.map(w => w.path)]).map(normalizeProjectPath));
+    for (const cp of this.db.getMonitoredPaths()) {
+      if (!fs.existsSync(cp.path) || listed.has(normalizeProjectPath(cp.path))) continue;
+      const common = gitCommonDirForPath(cp.path);
+      // AC-1: pasta monitorada que e paralela de um projeto ja listado fica dentro dele.
+      if (common && projectByGitDir.has(common)) continue;
+      listed.add(normalizeProjectPath(cp.path));
+      mainProjects.push({ name: cp.label || path.basename(cp.path), path: cp.path, baseDir: path.dirname(cp.path), worktrees: [], isCustom: true });
     }
+
+    // 5. Nome de cada projeto preso ao caminho (SPEC-0022), decidido com a varredura inteira na mão.
+    const names = assignProjectNames(
+      mainProjects.map(p => ({ path: p.path, baseName: p.name, baseDir: p.baseDir })), this.db.getProjectNames());
+    this.db.saveProjectNames(names);
+    mainProjects.forEach((p, i) => { p.name = names[i].name; });
 
     // Limpar projetos legados no SQLite que não existem fisicamente ou eram worktrees
-    const canonicalNames = Array.from(mainProjects.keys());
+    const canonicalNames = mainProjects.map(p => p.name);
     this.db.purgeNonExistentProjects(canonicalNames);
 
     // 6. Escanear cada projeto principal consolidado
     const results = [];
-    for (const [name, projectDef] of mainProjects) {
+    for (const projectDef of mainProjects) {
       const info = this.scanCanonicalProject(projectDef);
       if (info) results.push(info);
     }

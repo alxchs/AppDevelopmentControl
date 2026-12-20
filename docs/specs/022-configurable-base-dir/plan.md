@@ -3,7 +3,7 @@
 > 17/12/2026 (integracao da SPEC-0021 na main): `server.js` e `db.js` mudaram, entao os numeros de linha citados abaixo sao anteriores a isso; reler no codigo antes de executar. A busca de sugestoes (`src/link-search.js`, chamada por `server.js`) tambem usa as raizes permitidas e precisa passar a usar as raizes dinamicas desta spec.
 
 Status: APROVADO (Claude, 18/12/2026; spec aprovada pelo Alexandre na mesma data).
-Branch: `codex/spec-0022-configurable-base-dir` (a AGY está inativa). Fonte da verdade do comportamento: [spec.md](spec.md).
+Branch: `claude/spec-0022-configurable-base-dir` (a Claude assumiu a fila em 19/12/2026). Fonte da verdade do comportamento: [spec.md](spec.md).
 
 > 19/12/2026: a SPEC-0025 (antes desta na fila) cria a tabela `app_settings` e tira a varredura da linha principal; reaproveitar a tabela e disparar a varredura pelo executor dela.
 
@@ -61,6 +61,8 @@ Branch: `codex/spec-0022-configurable-base-dir` (a AGY está inativa). Fonte da 
 - **D5. `src/notebooklm.js` e Frontend (`public/index.html`, `public/app.js`)**:
   - `generateNotebookLmDoc(db)` lê `db.getBaseDirs()` / `resolveDefaultBaseDirs()` para preencher `**Ambiente**`.
   - Modal "Novo projeto" (ou seção de pastas no modal) busca `/api/settings/base-dirs`, exibe as pastas ativas (removendo `c:\desenv\utils` fixo), exibe aviso claro quando `fallback_rejected` estiver preenchido (AC-1b) e permite adicionar/remover pastas base quando `can_write` for verdadeiro.
+
+> 19/12/2026 (execução): a consulta de `DriveType` por `pwsh` levou 3,3 s na linha principal, contra o que a SPEC-0025 garante. A unidade do Windows (`SystemDrive`) não é consultada, porque nunca é de rede; as demais letras continuam consultadas, uma vez por processo, e recusadas se a consulta falhar.
 
 ## 3. Opções descartadas
 

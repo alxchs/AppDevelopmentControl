@@ -6,6 +6,7 @@ import { finalizeRecord } from './scanner.js';
 // meta: o que guardar como "ultima varredura".
 export function applyScan(db, scan, { keep = new Set(), skipImport = new Set(), meta = null } = {}) {
   db._inTransaction(() => {
+    if (scan.names?.length) db.saveProjectNames(scan.names.filter(n => !keep.has(n.name)));
     // Lista vazia nunca apaga o resto (purge vazio nao faz nada, mesmo com registros novos).
     if (scan.purge?.length) db.purgeNonExistentProjects([...scan.purge, ...keep]);
 

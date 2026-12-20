@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { normalizeProjectPath } from './paths.js';
 import { actionFingerprint } from './actions.js';
 import fs from 'fs';
 import path from 'path';
@@ -251,6 +252,76 @@ export class AppDb {
     this.initProductionTables();
     this.initLinksTable();
     this.initLinkSuggestionTables();
+    this.initPathIdentityTables();
+  }
+
+  // SPEC-0022 (FR-006, FR-007): nome e proposito escrito a mao presos ao caminho; sobrevivem a purga.
+  initPathIdentityTables() {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS project_names (
+        normalized_path TEXT PRIMARY KEY,
+        project_path TEXT NOT NULL,
+        project_name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        base_name TEXT NOT NULL,
+        base_dir TEXT,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS project_overrides (
+        normalized_path TEXT PRIMARY KEY,
+        project_path TEXT NOT NULL,
+        project_name TEXT,
+        purpose TEXT,
+        updated_at TEXT NOT NULL
+      );
+    `);
+    // Carga do que ja existe, antes de qualquer varredura; o que ja esta gravado nao muda.
+    const rows = this.db.prepare('SELECT name, path, purpose, purpose_override, is_custom FROM projects').all();
+    const known = [];
+    for (const r of rows) {
+      if (!r.path) continue;
+      known.push({ name: r.name, path: r.path, baseName: r.is_custom ? r.name : path.basename(r.path), baseDir: path.dirname(r.path) });
+      if (r.purpose_override === 1) this.saveOverride(r.path, r.name, r.purpose, 'IGNORE');
+    }
+    this.saveProjectNames(known);
+  }
+
+  getProjectNames() {
+    return this.prepareCached('SELECT project_path AS path, project_name AS name, base_name AS baseName FROM project_names').all()
+      .map(r => ({ ...r }));
+  }
+
+  // list: [{ name, path, baseName, baseDir, movedFrom }]. Nome ou caminho ja gravados ficam como estao.
+  saveProjectNames(list) {
+    this._inTransaction(() => {
+      for (const item of list) {
+        if (item.movedFrom) {
+          const old = normalizeProjectPath(item.movedFrom);
+          this.prepareCached('DELETE FROM project_names WHERE normalized_path = ?').run(old);
+          const kept = this.prepareCached('SELECT project_name, purpose FROM project_overrides WHERE normalized_path = ?').get(old);
+          if (kept) {
+            this.prepareCached('DELETE FROM project_overrides WHERE normalized_path = ?').run(old);
+            this.saveOverride(item.path, item.name, kept.purpose);
+          }
+        }
+        this.prepareCached(`INSERT OR IGNORE INTO project_names (normalized_path, project_path, project_name, base_name, base_dir, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?)`).run(normalizeProjectPath(item.path), item.path, item.name, item.baseName, item.baseDir || null, new Date().toISOString());
+      }
+    });
+  }
+
+  saveOverride(projectPath, name, purpose, conflict = 'REPLACE') {
+    this.prepareCached(`INSERT OR ${conflict === 'IGNORE' ? 'IGNORE' : 'REPLACE'} INTO project_overrides (normalized_path, project_path, project_name, purpose, updated_at)
+      VALUES (?, ?, ?, ?, ?)`).run(normalizeProjectPath(projectPath), projectPath, name, purpose, new Date().toISOString());
+  }
+
+  // Pastas base salvas na tela.
+  getBaseDirs() {
+    const dirs = this.getSetting('base_dirs');
+    return Array.isArray(dirs) ? dirs.filter(d => typeof d === 'string') : [];
+  }
+
+  setBaseDirs(dirs) {
+    this.setSetting('base_dirs', dirs);
   }
 
   // SPEC-0015: linha, impressao digital e corpo de cada pendencia; marcacoes "visto"/"nao e pendencia".
@@ -756,6 +827,9 @@ export class AppDb {
       last_scanned_at: new Date().toISOString(),
       is_custom: p.is_custom ? 1 : 0
     });
+
+    const kept = p.path && this.prepareCached('SELECT purpose FROM project_overrides WHERE normalized_path = ?').get(normalizeProjectPath(p.path));
+    if (kept) this.prepareCached('UPDATE projects SET purpose = ?, purpose_override = 1 WHERE name = ?').run(kept.purpose, p.name);
   }
 
   saveRecentCommits(projectName, commits) {
@@ -1056,6 +1130,8 @@ export class AppDb {
     this.db.prepare(`
       UPDATE projects SET purpose = ?, purpose_override = 1 WHERE name = ?
     `).run(purpose, projectName);
+    const row = this.prepareCached('SELECT path FROM projects WHERE name = ?').get(projectName);
+    if (row?.path) this.saveOverride(row.path, projectName, purpose);
   }
 
   buildStepper(specs) {
@@ -1289,6 +1365,7 @@ export class AppDb {
     }
     return structuredClone({
       monitoredPaths: this.getMonitoredPaths(),
+      projectNames: this.getProjectNames(),
       worktreeCache: Object.fromEntries(names.map(n => [n, this.getWorktreeCache(n)])),
       knownSpecs: Object.fromEntries(names.map(n => [n, this.getKnownSpecs(n)])),
       dismissed

@@ -52,7 +52,7 @@ Pedido do Alexandre (07/12/2026): remover o caminho engessado usando **ambos**:
 
 - Banco copiado para outro computador: pastas salvas que não existem lá aparecem marcadas como ausentes; se nenhuma existir, entra o fallback da pasta pai sem apagar as configurações salvas.
 - Pasta base aninhada (uma pasta pai e uma subpasta dela configuradas ao mesmo tempo): recusada no cadastro para evitar varredura duplicada e conflito de cópias paralelas.
-- Pasta do próprio painel dentro da pasta pai: ignorada na descoberta de projetos monitorados.
+- Pasta do próprio painel dentro da pasta pai: aparece como projeto, como os demais (alterado em 19/12/2026: a SPEC-0024, AC-1, mandou o painel passar a aparecer; a redação anterior, "ignorada", vinha do rascunho antigo).
 - Erro de digitação ou permissão negada ao salvar pasta: mensagem clara sem perder a lista anterior.
 - Remover na tela todas as pastas salvas: o painel volta à configuração externa e, sem ela, à pasta pai.
 - Projeto já registrado fora das pastas monitoradas: continua aparecendo, mas o painel não grava nele até a pasta dele ser incluída.

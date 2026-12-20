@@ -17,7 +17,7 @@ async function host([codeDir, baseDir, dbPath]) {
   const load = file => import(pathToFileURL(path.join(codeDir, 'src', file)));
   const [{ AppDb }, { ProjectScanner }, { createServer }] = await Promise.all([load('db.js'), load('scanner.js'), load('server.js')]);
   const db = new AppDb(dbPath);
-  const scanner = new ProjectScanner(db, baseDir);
+  const scanner = new ProjectScanner(db, baseDir || undefined) /* vazio: o padrao do codigo medido */;
   const server = createServer({ db, scanner, allowedRoots: [baseDir] });
   server.listen(0, '127.0.0.1', () => process.send({ type: 'ready', port: server.address().port }));
 
@@ -60,7 +60,7 @@ function summary(samples) {
 }
 
 async function main([codeDir, baseDir = 'C:\\desenv\\utils', label = 'atual']) {
-  if (!codeDir) throw new Error('Uso: node tools/perf/probe-scan.mjs <pasta do codigo> [pasta base] [rotulo]');
+  if (!codeDir) throw new Error('Uso: node tools/perf/probe-scan.mjs <pasta do codigo> [pasta base, ou "" para o padrao do codigo] [rotulo]');
   const tempRoot = path.join(os.tmpdir(), 'claude', randomUUID(), 'AppDevelopmentControl');
   fs.mkdirSync(tempRoot, { recursive: true });
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--host', path.resolve(codeDir), baseDir, path.join(tempRoot, 'probe.db')], {

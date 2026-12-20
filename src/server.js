@@ -12,9 +12,9 @@ import { specDates } from './timeline.js';
 import { mergeLinks, buildProjectGraph, validateNewLink, resolveProject } from './project-links.js';
 import { buildBoard, MAX_PROOFS } from './link-detect.js';
 import { repoGroupOf, searchPortfolioLinks } from './link-search.js';
-import { isPathWithinAllowedRoots } from './paths.js';
+import { isPathWithinAllowedRoots, resolveInside, resolveAllowedRoots, resolveDefaultBaseDirs, validateBaseDirCandidate, normalizeProjectPath } from './paths.js';
 import { planWrite, applyWrite, planRemove, applyRemove, undoWrite } from './project-writer.js';
-import { ProjectScanner } from './scanner.js';
+import { ProjectScanner, PANEL_ROOT } from './scanner.js';
 import { runScanJob } from './scan-runner.js';
 import { applyScan } from './scan-apply.js';
 
@@ -27,10 +27,6 @@ const BACKEND_VERSION = (() => {
 })();
 const PORT = parseInt(process.env.PORT || '3333', 10);
 const DOS_DEVICE_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
-const DEFAULT_ALLOWED_ROOTS = (process.env.ADC_ALLOWED_ROOTS || 'c:\\desenv')
-  .split(';')
-  .map(r => path.resolve(r.trim()))
-  .filter(Boolean);
 const AUTO_SCAN_INTERVAL_MS = parseInt(process.env.ADC_AUTOSCAN_MS || String(10 * 60 * 1000), 10);
 
 // Banco e scanner padrao so nascem quando preciso (importar este modulo nao abre o banco real); testes injetam os seus.
@@ -183,7 +179,12 @@ function serveStaticFile(res, filePath, fallbackToIndex = true) {
 // Servidor HTTP
 export function createServer(deps = {}) {
   let resolvedDeps = deps.db ? { db: deps.db, scanner: deps.scanner || { scanAll: () => [], scanSingleProject: () => null } } : null;
-  const allowedRoots = (deps.allowedRoots || DEFAULT_ALLOWED_ROOTS).map(r => path.resolve(r));
+  const fixedRoots = deps.allowedRoots?.map(r => path.resolve(r));
+  const baseDirOpts = () => deps.baseDirOpts || resolvedDeps?.scanner?.baseDirOpts || {};
+  // SPEC-0022: situacao das pastas base e area permitida, recalculadas a cada uso (sem reiniciar).
+  const baseDirState = () => resolvedDeps?.scanner?.baseDirState?.()
+    || resolveDefaultBaseDirs(process.env, PANEL_ROOT, { ...baseDirOpts(), savedDirs: resolvedDeps?.db?.getBaseDirs?.() || [] });
+  const allowedRootsNow = () => fixedRoots || resolveAllowedRoots(baseDirState().effective, process.env);
   const nowFn = typeof deps.now === 'function' ? deps.now : () => Date.now();
   const getRemoteAddress = typeof deps.getRemoteAddress === 'function'
     ? deps.getRemoteAddress
@@ -225,7 +226,7 @@ export function createServer(deps = {}) {
             await searchLinksFn({
               projects: inputs.projetos,
               repo,
-              allowedRoots,
+              allowedRoots: allowedRootsNow(),
               onProgress: (prog) => {
                 linkSearchState.progress = prog;
               },
@@ -260,7 +261,7 @@ export function createServer(deps = {}) {
       const runPromise = searchLinksFn({
         projects: inputs.projetos,
         repo,
-        allowedRoots,
+        allowedRoots: allowedRootsNow(),
         onlyProject: projectName,
         onProgress: (prog) => {
           linkSearchState.progress = prog;
@@ -281,13 +282,14 @@ export function createServer(deps = {}) {
   }
 
   async function buildSuggestionsPayload(db) {
+    const roots = allowedRootsNow();
     const inputs = db.getLinkInputs();
     const merged = mergeLinks(inputs.declaradas, inputs.rascunhos, inputs.gravadas, inputs.projetos);
     const projetosWithGroups = await Promise.all(
       inputs.projetos.map(async (p) => {
         if (p.groupId) return p;
         if (!p.path) return { ...p, groupId: null };
-        const grp = await repoGroupOf(p.path, allowedRoots);
+        const grp = await repoGroupOf(p.path, roots);
         return { ...p, groupId: grp.groupId };
       }),
     );
@@ -365,7 +367,7 @@ export function createServer(deps = {}) {
     return isLoopbackAddress(getRemoteAddress(req)) && isLoopbackHost(req.headers.host);
   }
 
-  function guardMutation(req, { requireLoopback = false } = {}) {
+  function guardMutation(req, { requireLoopback = false, loopbackError = 'Abra o painel no computador onde ele roda para gravar, remover ou desfazer no projeto.' } = {}) {
     if (!isSameOrigin(req)) {
       return { ok: false, status: 403, error: 'Requisição bloqueada: origem diferente do painel.' };
     }
@@ -373,10 +375,61 @@ export function createServer(deps = {}) {
       return {
         ok: false,
         status: 403,
-        error: 'Abra o painel no computador onde ele roda para gravar, remover ou desfazer no projeto.',
+        error: loopbackError,
       };
     }
     return { ok: true };
+  }
+
+  function baseDirsPayload(req) {
+    const state = baseDirState();
+    return {
+      configured: resolvedDeps.db.getBaseDirs(),
+      effective: state.effective,
+      source: state.source,
+      missing: state.missing,
+      invalid: state.invalid,
+      invalid_external: state.invalidExternal,
+      fallback_rejected: state.fallbackRejected,
+      can_write: canWriteFromRequest(req)
+    };
+  }
+
+  // A situacao e pedida a cada poucos segundos: conferir as pastas no disco toda vez custaria 2,5 ms por pedido.
+  let warningCache = null;
+  function foldersWarning() {
+    const key = JSON.stringify(resolvedDeps.db.getBaseDirs?.() || []);
+    if (warningCache?.key !== key || nowFn() - warningCache.at >= 10_000) warningCache = { key, at: nowFn(), text: buildFoldersWarning() };
+    return warningCache.text;
+  }
+
+  // Frase para a tela quando ha algo errado com as pastas; null quando esta tudo certo.
+  function buildFoldersWarning() {
+    const state = baseDirState();
+    if (!state.effective.length) {
+      return `Nenhuma pasta monitorada. ${state.fallbackRejected?.reason || ''} Configure uma em "Novo projeto".`.replace('  ', ' ');
+    }
+    const parts = [];
+    if (state.missing.length) parts.push(`Pasta monitorada ausente neste computador: ${state.missing.join(', ')}.`);
+    for (const bad of [...state.invalid, ...state.invalidExternal]) parts.push(`Pasta ignorada (${bad.path}): ${bad.reason}`);
+    return parts.join(' ') || null;
+  }
+
+  // Confere a lista pedida na tela. Pasta ja salva que sumiu (drive desligado) continua na lista.
+  function checkBaseDirs(dirs) {
+    const saved = new Set(resolvedDeps.db.getBaseDirs().map(normalizeProjectPath));
+    const accepted = [];
+    const errors = [];
+    for (const dir of dirs) {
+      if (saved.has(normalizeProjectPath(dir)) && !fs.existsSync(dir)) {
+        accepted.push(dir);
+        continue;
+      }
+      const r = validateBaseDirCandidate(dir, accepted, baseDirOpts());
+      if (r.ok) accepted.push(r.path);
+      else errors.push({ path: dir, reason: r.reason });
+    }
+    return { accepted, errors };
   }
 
   function issueLinkToken({ project, op, linkKey, sha256 }) {
@@ -431,7 +484,7 @@ export function createServer(deps = {}) {
   }
 
   const scanOptions = scanner => ({
-    baseDir: scanner.baseDir,
+    baseDirs: scanner.activeBaseDirs(),
     now: scanner.fixedNow?.(),
     gitTimeoutMs: scanner.gitTimeoutMs,
     gitCommand: scanner.gitCommand
@@ -461,6 +514,17 @@ export function createServer(deps = {}) {
     return meta.count;
   }
 
+  let rescanRequested = false;
+
+  // Depois de mudar as pastas: varre ja, ou assim que a varredura em andamento acabar.
+  function requestRescan() {
+    if (scanState.isScanning) {
+      rescanRequested = true;
+      return;
+    }
+    runScan(resolvedDeps.scanner).catch(e => console.error('Erro na varredura pedida:', e.message));
+  }
+
   async function runScan(scanner) {
     restoreScanState(resolvedDeps.db);
     if (scanState.isScanning) {
@@ -483,6 +547,10 @@ export function createServer(deps = {}) {
       scanState.isScanning = false;
       scanState.scanStartedAt = null;
       duringScan = null;
+      if (rescanRequested && !serverClosing) {
+        rescanRequested = false;
+        setImmediate(requestRescan);
+      }
     }
   }
 
@@ -494,7 +562,7 @@ export function createServer(deps = {}) {
     const options = { ...scanOptions(scanner), path: projectPath, label };
     const scan = await scanJob({ kind: 'project', snapshot: db.getScanSnapshot(), options, signal: scanAbort.signal });
     applyScan(db, scan);
-    duringScan?.registered.add(label); // a varredura pode ter comecado enquanto a pasta era lida
+    duringScan?.registered.add(scan.project?.name || label); // a varredura pode ter comecado enquanto a pasta era lida
     return scan.project;
   }
 
@@ -521,6 +589,9 @@ export function createServer(deps = {}) {
       if (method === 'OPTIONS') {
         if (pathname.startsWith('/api/links') || pathname.startsWith('/api/link-suggestions')) {
           return sendNoCorsJson(res, 403, { error: 'CORS não permitido para rotas de ligações.' });
+        }
+        if (pathname.startsWith('/api/settings') || pathname === '/api/projects/register') {
+          return sendNoCorsJson(res, 403, { error: 'CORS não permitido para pastas e registro.' });
         }
         res.writeHead(204, {
           'Access-Control-Allow-Origin': '*',
@@ -753,7 +824,7 @@ export function createServer(deps = {}) {
             });
           }
           if (!link) return sendNoCorsJson(res, 404, { error: 'Ligação não encontrada.' });
-          const plan = planWrite({ projectPath: proj.path, allowedRoots, isWorktreeOnly, link, now: nowFn });
+          const plan = planWrite({ projectPath: proj.path, allowedRoots: allowedRootsNow(), isWorktreeOnly, link, now: nowFn });
           if (!plan.ok) return sendNoCorsJson(res, 200, plan);
           const token = issueLinkToken({ project: proj.name, op: 'write', linkKey: key, sha256: plan.sha256 });
           return sendNoCorsJson(res, 200, { ...plan, token });
@@ -765,7 +836,7 @@ export function createServer(deps = {}) {
           if (!tok.ok) return sendNoCorsJson(res, 403, { error: tok.error, code: 'invalid_token' });
           const resW = applyWrite({
             projectPath: proj.path,
-            allowedRoots,
+            allowedRoots: allowedRootsNow(),
             isWorktreeOnly,
             link,
             expectedSha256: tok.sha256,
@@ -805,7 +876,7 @@ export function createServer(deps = {}) {
           if (!link) return sendNoCorsJson(res, 404, { error: 'Ligação não encontrada.' });
           const plan = planRemove({
             projectPath: proj.path,
-            allowedRoots,
+            allowedRoots: allowedRootsNow(),
             isWorktreeOnly,
             linkKeyToRemove: key,
             sourceProject: proj.name,
@@ -821,7 +892,7 @@ export function createServer(deps = {}) {
           if (!tok.ok) return sendNoCorsJson(res, 403, { error: tok.error, code: 'invalid_token' });
           const resR = applyRemove({
             projectPath: proj.path,
-            allowedRoots,
+            allowedRoots: allowedRootsNow(),
             isWorktreeOnly,
             linkKeyToRemove: key,
             sourceProject: proj.name,
@@ -845,7 +916,7 @@ export function createServer(deps = {}) {
           }
           const resU = undoWrite({
             projectPath: proj.path,
-            allowedRoots,
+            allowedRoots: allowedRootsNow(),
             isWorktreeOnly,
             writeRecord: rec,
             now: nowFn,
@@ -1026,26 +1097,52 @@ export function createServer(deps = {}) {
       }
 
       // 6. Registrar novo projeto / pasta customizada
+      if (pathname === '/api/settings/base-dirs' && method === 'GET') {
+        return sendNoCorsJson(res, 200, baseDirsPayload(req));
+      }
+
+      if (pathname === '/api/settings/base-dirs' && method === 'PUT') {
+        const guard = guardMutation(req, { requireLoopback: true, loopbackError: 'Abra o painel no computador onde ele roda para mudar as pastas monitoradas.' });
+        if (!guard.ok) return sendNoCorsJson(res, guard.status, { error: guard.error });
+        try {
+          const body = await parseJsonBody(req, 16 * 1024);
+          const dirs = body?.dirs;
+          if (!Array.isArray(dirs) || dirs.length > 20 || dirs.some(d => typeof d !== 'string' || !d.trim())) {
+            return sendNoCorsJson(res, 400, { error: 'Envie dirs como uma lista de até 20 caminhos.' });
+          }
+          const { accepted, errors } = checkBaseDirs(dirs.map(d => d.trim()));
+          if (errors.length) return sendNoCorsJson(res, 400, { error: `${errors[0].path}: ${errors[0].reason}`, errors });
+          db.setBaseDirs(accepted);
+          requestRescan(); // a lista passa a refletir a mudanca (AC-3)
+          return sendNoCorsJson(res, 200, baseDirsPayload(req));
+        } catch (e) {
+          return sendNoCorsJson(res, e.statusCode || 500, { error: e.message });
+        }
+      }
+
       if (pathname === '/api/projects/register' && method === 'POST') {
+        const guard = guardMutation(req, { requireLoopback: true, loopbackError: 'Abra o painel no computador onde ele roda para registrar projetos.' });
+        if (!guard.ok) return sendNoCorsJson(res, guard.status, { error: guard.error });
         try {
           const body = await parseJsonBody(req);
           if (!body.path || typeof body.path !== 'string') {
-            return sendJson(res, 400, { error: 'Campo path é obrigatório' });
+            return sendNoCorsJson(res, 400, { error: 'Campo path é obrigatório' });
           }
           const resolvedPath = path.resolve(body.path);
-          if (!isPathWithinAllowedRoots(resolvedPath, allowedRoots)) {
-            return sendJson(res, 403, { error: `Caminho '${resolvedPath}' fora das raízes autorizadas.` });
-          }
+          const roots = allowedRootsNow();
+          const refused = `Caminho '${resolvedPath}' fora das raízes autorizadas. Inclua a pasta nas pastas monitoradas para registrar projetos dela.`;
+          if (!isPathWithinAllowedRoots(resolvedPath, roots)) return sendNoCorsJson(res, 403, { error: refused });
           if (!fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isDirectory()) {
-            return sendJson(res, 400, { error: `Diretório '${resolvedPath}' não existe no disco.` });
+            return sendNoCorsJson(res, 400, { error: `Diretório '${resolvedPath}' não existe no disco.` });
           }
+          if (!resolveInside(roots, resolvedPath).ok) return sendNoCorsJson(res, 403, { error: refused }); // juncao para fora
           const label = body.label || path.basename(resolvedPath);
           db.addMonitoredPath(resolvedPath, label);
           const scanned = await scanOneProject(scanner, resolvedPath, label);
-          return sendJson(res, 200, { success: true, project: scanned });
+          return sendNoCorsJson(res, 200, { success: true, project: scanned });
         } catch (e) {
           const status = e.statusCode || 500;
-          return sendJson(res, status, { error: e.message });
+          return sendNoCorsJson(res, status, { error: e.message });
         }
       }
 
@@ -1066,6 +1163,7 @@ export function createServer(deps = {}) {
           ...scanState,
           // tempo da varredura medido no servidor: o relogio de quem abre pela rede pode estar errado
           scanElapsedMs: scanState.isScanning ? Date.now() - Date.parse(scanState.scanStartedAt) : null,
+          foldersWarning: foldersWarning(),
           backendVersion: BACKEND_VERSION,
           autoScanIntervalMs: AUTO_SCAN_INTERVAL_MS
         });
@@ -1127,7 +1225,7 @@ export function createServer(deps = {}) {
 
       // 10. Exportar Dossiê para Google NotebookLM
       if (pathname === '/api/export/notebooklm' && method === 'GET') {
-        const doc = generateNotebookLmDoc(db);
+        const doc = generateNotebookLmDoc(db, { baseDirs: scanner.activeBaseDirs?.() });
         res.writeHead(200, {
           'Content-Type': 'text/markdown; charset=utf-8',
           'Content-Disposition': 'attachment; filename="portfolio-briefing-notebooklm.md"',

@@ -1,4 +1,5 @@
-export function generateNotebookLmDoc(db) {
+// baseDirs: as pastas monitoradas em uso (SPEC-0022).
+export function generateNotebookLmDoc(db, { baseDirs = db.getBaseDirs() } = {}) {
   const kpis = db.getKpis();
   const projects = db.getAllProjects();
   const alexandreActions = db.getAllAlexandreActions();
@@ -6,7 +7,7 @@ export function generateNotebookLmDoc(db) {
 
   let md = `# Dossiê Executivo de Portfólio de Aplicações e Projetos\n\n`;
   md += `**Data da Síntese**: ${now}\n`;
-  md += `**Ambiente**: c:\\desenv\\utils\n`;
+  md += `**Ambiente**: ${baseDirs.join('; ') || 'nenhuma pasta monitorada'}\n`;
   md += `**Sistema de Controle**: AppDevelopmentControl (Local LAN Dashboard)\n`;
   md += `**Destinatário**: Alexandre / Gerência de Desenvolvimento\n\n`;
 
